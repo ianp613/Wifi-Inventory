@@ -307,13 +307,15 @@ async function pageUsers(view) {
       <div class="grow"><label>Search</label><input id="uq" placeholder="Name, MAC, IP, voucher"></div>
       <div><button class="btn" id="urefresh">Refresh</button></div></div>
     <div class="bulk" id="ubulk">
-      <span class="muted" id="usel-info">Nothing selected</span><span class="spacer"></span>
-      <button class="btn sm" data-bulk="reconnect:sel">Reconnect selected</button>
-      <button class="btn sm danger" data-bulk="unauth:sel">Unauthorize selected</button>
-      <button class="btn sm" data-bulk="reset:sel">Reset cooldown selected</button>
-      <button class="btn sm" data-bulk="reconnect:all">Reconnect all connected</button>
-      <button class="btn sm danger" data-bulk="unauth:all">Unauthorize all connected</button>
-      <button class="btn sm" data-bulk="reset:all">Reset cooldown for all</button>
+      <div class="bgroup"><span class="blabel" id="usel-info">Selected (0):</span>
+        <button class="btn sm" data-bulk="reconnect:sel">Reconnect</button>
+        <button class="btn sm danger" data-bulk="unauth:sel">Unauthorize</button>
+        <button class="btn sm" data-bulk="reset:sel">Reset cooldown</button></div>
+      <span class="bsep"></span>
+      <div class="bgroup"><span class="blabel">All:</span>
+        <button class="btn sm" data-bulk="reconnect:all" title="All connected devices shown in the list">Reconnect</button>
+        <button class="btn sm danger" data-bulk="unauth:all" title="All connected guest devices shown in the list">Unauthorize</button>
+        <button class="btn sm" data-bulk="reset:all" title="All devices shown in the list that are in cooldown">Reset cooldown</button></div>
     </div>
     <div id="uerrs"></div>
     <div class="tablewrap"><table id="utable"></table></div>
@@ -372,7 +374,7 @@ async function pageUsers(view) {
 
   function syncSel() {
     const shown = st.view.map(rk), n = shown.filter(k => st.sel.has(k)).length;
-    $('#usel-info').textContent = st.sel.size ? `${st.sel.size} selected` : 'Nothing selected';
+    $('#usel-info').textContent = `Selected (${st.sel.size}):`;
     const all = $('#usel-all');
     if (all) { all.checked = shown.length > 0 && n === shown.length; all.indeterminate = n > 0 && n < shown.length; }
   }
