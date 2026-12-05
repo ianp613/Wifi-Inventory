@@ -245,7 +245,30 @@ try {
                     'has_session' => true, 'revoked' => $s['status'] === 'revoked' && (int)$s['expires_at'] > $now,
                 ];
             }
-            json_out(['rows' => $rows, 'error' => $err, 'network' => $net['name']]);
+            json_out(['rows' => $rows, 'error' => $err, 'network' => $net['name'], 'controller_clients' => count($clients)]);
+
+        case 'debug_clients': // open in the browser while logged in: shows exactly what each controller reports
+            $out = [];
+            foreach (networks(true) as $net) {
+                $entry = ['network' => $net['name'], 'network_id' => (int)$net['id'], 'site_id' => $net['site_id'], 'controller' => "{$net['scheme']}://{$net['host']}:{$net['port']}"];
+                try {
+                    $cl = unifi_for($net)->clients();
+                    $entry['client_count'] = count($cl);
+                    $entry['clients'] = array_map(fn($c) => [
+                        'mac' => $c['mac'] ?? null, 'normalized_mac' => normalize_mac((string)($c['mac'] ?? '')), 'name' => $c['name'] ?? $c['hostname'] ?? null,
+                        'essid' => $c['essid'] ?? null, 'ap_mac' => $c['ap_mac'] ?? null, 'is_wired' => !empty($c['is_wired']),
+                        'is_guest' => !empty($c['is_guest']), 'authorized' => !empty($c['authorized']), 'ip' => $c['ip'] ?? null,
+                        'uptime' => $c['uptime'] ?? null, 'last_seen' => isset($c['last_seen']) ? date('c', (int)$c['last_seen']) : null,
+                    ], $cl);
+                } catch (Throwable $e) {
+                    $entry['error'] = $e->getMessage();
+                }
+                $entry['portal_sessions'] = all('SELECT mac,hostname,ssid,status,datetime(expires_at,\'unixepoch\',\'localtime\') AS expires FROM sessions WHERE network_id=? ORDER BY id DESC LIMIT 10', [$net['id']]);
+                $out[] = $entry;
+            }
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode($out, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+            exit;
 
         case 'user_unauthorize':
             $net = network_by_id((int)($in['network_id'] ?? 0)) ?? json_out(['error' => 'Unknown network'], 404);

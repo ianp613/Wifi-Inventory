@@ -325,9 +325,9 @@ async function pageUsers(view) {
     $('#ucount').textContent = 'Loading…';
     const targets = st.net === 'all' ? nets : nets.filter(n => String(n.id) === st.net);
     const res = await Promise.allSettled(targets.map(n => api('users', { params: { network_id: n.id } })));
-    st.rows = []; st.errors = [];
+    st.rows = []; st.errors = []; st.counts = [];
     res.forEach((r, i) => {
-      if (r.status === 'fulfilled') { st.rows.push(...r.value.rows); if (r.value.error) st.errors.push(`${targets[i].name}: ${r.value.error}`); }
+      if (r.status === 'fulfilled') { st.counts.push(`${targets[i].name}: controller reports ${r.value.controller_clients} client${r.value.controller_clients === 1 ? '' : 's'}`); st.rows.push(...r.value.rows); if (r.value.error) st.errors.push(`${targets[i].name}: ${r.value.error}`); }
       else st.errors.push(`${targets[i].name}: ${r.reason.message}`);
     });
     st.rows.forEach(r => { r._end = r.time_left != null ? Date.now() / 1000 + r.time_left : null; r._cd = r.cooldown_left != null ? Date.now() / 1000 + r.cooldown_left : null; });
@@ -366,7 +366,7 @@ async function pageUsers(view) {
       }).join('') || `<tr><td colspan="10" class="empty">No devices match.</td></tr>`}</tbody>`;
     makeSortable($('#utable'), st.sort, render);
     syncSel();
-    $('#ucount').textContent = `${rows.length} device${rows.length === 1 ? '' : 's'}`;
+    $('#ucount').textContent = `${rows.length} device${rows.length === 1 ? '' : 's'}` + (st.counts && st.counts.length ? ' · ' + st.counts.join(' · ') : '');
     startTickerOnce();
   }
   let tickerOn = false;
