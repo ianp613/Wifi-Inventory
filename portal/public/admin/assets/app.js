@@ -296,7 +296,8 @@ function printVouchers(list) {
 /* ================================================================== users */
 async function pageUsers(view) {
   const nets = (await api('networks')).networks.filter(n => n.enabled);
-  const st = { net: 'all', ssid: '', status: '', q: '', sort: { key: 'name', dir: 1 }, rows: [], errors: [] };
+  const st = { net: 'all', ssid: '', status: '', q: '', sort: { key: 'name', dir: 1 }, rows: [], errors: [], sel: new Set(), view: [] };
+  const rk = r => r.network_id + '|' + r.mac; // row key
   view.innerHTML = `<h1>User List</h1><p class="sub">Connected devices and voucher sessions. Unauthorize a connection, reconnect a user, or reset their cooldown.</p>
   <div class="card">
     <div class="toolbar">
@@ -305,6 +306,15 @@ async function pageUsers(view) {
       <div><label>Show</label><select id="ustatus"><option value="">All devices</option><option value="guest">Portal / guest devices</option><option value="active">Active vouchers</option><option value="cooldown">In cooldown</option></select></div>
       <div class="grow"><label>Search</label><input id="uq" placeholder="Name, MAC, IP, voucher"></div>
       <div><button class="btn" id="urefresh">Refresh</button></div></div>
+    <div class="bulk" id="ubulk">
+      <span class="muted" id="usel-info">Nothing selected</span><span class="spacer"></span>
+      <button class="btn sm" data-bulk="reconnect:sel">Reconnect selected</button>
+      <button class="btn sm danger" data-bulk="unauth:sel">Unauthorize selected</button>
+      <button class="btn sm" data-bulk="reset:sel">Reset cooldown selected</button>
+      <button class="btn sm" data-bulk="reconnect:all">Reconnect all connected</button>
+      <button class="btn sm danger" data-bulk="unauth:all">Unauthorize all connected</button>
+      <button class="btn sm" data-bulk="reset:all">Reset cooldown for all</button>
+    </div>
     <div id="uerrs"></div>
     <div class="tablewrap"><table id="utable"></table></div>
     <p class="muted" id="ucount" style="margin:12px 0 0"></p></div>`;
@@ -319,6 +329,7 @@ async function pageUsers(view) {
       else st.errors.push(`${targets[i].name}: ${r.reason.message}`);
     });
     st.rows.forEach(r => { r._end = r.time_left != null ? Date.now() / 1000 + r.time_left : null; r._cd = r.cooldown_left != null ? Date.now() / 1000 + r.cooldown_left : null; });
+    const present = new Set(st.rows.map(rk)); [...st.sel].forEach(k => { if (!present.has(k)) st.sel.delete(k); });
     const ssids = [...new Set(st.rows.map(r => r.ssid).filter(Boolean))].sort();
     $('#ussid').innerHTML = `<option value="">All SSIDs</option>` + ssids.map(s => `<option ${s === st.ssid ? 'selected' : ''}>${esc(s)}</option>`).join('');
     render();
@@ -332,9 +343,10 @@ async function pageUsers(view) {
       && (!q || [r.name, r.mac, r.ip, r.voucher, r.voucher_name].some(x => String(x || '').toLowerCase().includes(q))));
     const key = st.sort.key;
     rows = sortRows(rows.map(r => ({ ...r, _sat: r.satisfaction, _up: r.uptime })), { key: { experience: '_sat', uptime: '_up', time: 'time_left' }[key] || key, dir: st.sort.dir });
+    st.view = rows;
     const multi = st.net === 'all' && nets.length > 1;
     const th = (k, l) => `<th class="sortable" data-k="${k}">${l}</th>`;
-    $('#utable').innerHTML = `<thead><tr>${th('name', 'Name')}${th('mac', 'MAC')}${multi ? th('network', 'Network') : ''}${th('ssid', 'Connection')}${th('experience', 'Experience')}${th('ip', 'IP Address')}${th('uptime', 'Uptime')}${th('time', 'Voucher / Time')}<th>Actions</th></tr></thead>
+    $('#utable').innerHTML = `<thead><tr><th style="width:30px"><input type="checkbox" id="usel-all" title="Select all shown"></th>${th('name', 'Name')}${th('mac', 'MAC')}${multi ? th('network', 'Network') : ''}${th('ssid', 'Connection')}${th('experience', 'Experience')}${th('ip', 'IP Address')}${th('uptime', 'Uptime')}${th('time', 'Voucher / Time')}<th>Actions</th></tr></thead>
       <tbody>${rows.map(r => {
         const exp = r.online ? expLabel(r.satisfaction) : 'Offline';
         let status = '<span class="muted">—</span>';
@@ -346,16 +358,77 @@ async function pageUsers(view) {
         if (r.online && r.is_guest) a.push(`<button class="btn sm danger" data-act="unauth">Unauthorize</button>`); // only for guest-WiFi / guest SSID connections
         a.push(`<button class="btn sm" data-act="reconnect">Reconnect</button>`);                                    // everyone
         if (r.state === 'cooldown') a.push(`<button class="btn sm" data-act="reset">Reset cooldown</button>`);
-        return `<tr data-mac="${r.mac}" data-net="${r.network_id}"><td>${esc(r.name)}</td><td class="mono">${r.mac}</td>${multi ? `<td>${esc(r.network)}</td>` : ''}
+        return `<tr data-mac="${r.mac}" data-net="${r.network_id}"><td><input type="checkbox" class="usel" data-key="${rk(r)}" ${st.sel.has(rk(r)) ? 'checked' : ''}></td><td>${esc(r.name)}</td><td class="mono">${r.mac}</td>${multi ? `<td>${esc(r.network)}</td>` : ''}
           <td>${esc(r.ssid || '—')}</td><td class="exp-${exp}">${exp}</td><td>${esc(r.ip || '—')}</td><td>${r.online && r.uptime ? fmtDur(r.uptime) : '—'}</td>
           <td>${status}</td><td><div class="actions">${a.join('') || '<span class="muted">—</span>'}</div></td></tr>`;
-      }).join('') || `<tr><td colspan="9" class="empty">No devices match.</td></tr>`}</tbody>`;
+      }).join('') || `<tr><td colspan="10" class="empty">No devices match.</td></tr>`}</tbody>`;
     makeSortable($('#utable'), st.sort, render);
+    syncSel();
     $('#ucount').textContent = `${rows.length} device${rows.length === 1 ? '' : 's'}`;
     startTickerOnce();
   }
   let tickerOn = false;
   const startTickerOnce = () => { if (!tickerOn) { tickerOn = true; startTicker(); } };
+
+  function syncSel() {
+    const shown = st.view.map(rk), n = shown.filter(k => st.sel.has(k)).length;
+    $('#usel-info').textContent = st.sel.size ? `${st.sel.size} selected` : 'Nothing selected';
+    const all = $('#usel-all');
+    if (all) { all.checked = shown.length > 0 && n === shown.length; all.indeterminate = n > 0 && n < shown.length; }
+  }
+  $('#utable').addEventListener('change', e => {
+    if (e.target.id === 'usel-all') {
+      st.view.forEach(r => e.target.checked ? st.sel.add(rk(r)) : st.sel.delete(rk(r)));
+      $$('.usel').forEach(c => { c.checked = e.target.checked; });
+    } else if (e.target.classList.contains('usel')) {
+      e.target.checked ? st.sel.add(e.target.dataset.key) : st.sel.delete(e.target.dataset.key);
+    }
+    syncSel();
+  });
+
+  async function bulk(kind, scope) {
+    // "all connected" = online devices shown; "reset cooldown for all" = every device shown that is in cooldown (they are often offline)
+    const pool = st.view.filter(r => scope === 'sel' ? st.sel.has(rk(r)) : (kind === 'reset' || r.online));
+    const targets = kind === 'unauth' ? pool.filter(r => r.online && r.is_guest) // Unauthorize only applies to connected guest devices
+      : kind === 'reset' ? pool.filter(r => r.state === 'cooldown') : pool;
+    if (!targets.length) return toast(kind === 'reset' ? (scope === 'sel' ? 'None of the selected devices is in cooldown' : 'No device in the list is in cooldown')
+      : scope === 'sel' ? 'Select devices first (Unauthorize only works on connected guest devices)' : 'No connected devices in the list match', 'error');
+    const label = { unauth: 'Unauthorize', reconnect: 'Reconnect', reset: 'Reset cooldown for' }[kind];
+    const skipped = pool.length - targets.length;
+    const msg = (kind === 'reset'
+      ? `Clear the cooldown of <b>${targets.length}</b> device${targets.length > 1 ? 's' : ''}, so they can enter a new voucher right away?`
+      : kind === 'unauth'
+      ? `Disconnect <b>${targets.length}</b> device${targets.length > 1 ? 's' : ''} and end their voucher sessions? Each device's cooldown starts now.`
+      : `Reconnect <b>${targets.length}</b> device${targets.length > 1 ? 's' : ''}? Devices with voucher time left are re-authorized for the time that remains; the others are just disconnected so they reconnect.`)
+      + (scope === 'all' ? '<br><br>This applies to the devices currently shown in the list (filters apply).' : '')
+      + (skipped ? `<br><br>${skipped} selected device${skipped > 1 ? 's are' : ' is'} skipped (${kind === 'reset' ? 'not in cooldown' : 'not a connected guest device'}).` : '');
+    if (!await confirmBox(`${label} ${targets.length} device${targets.length > 1 ? 's' : ''}`, msg, kind === 'reset' ? 'Reset cooldown' : label, kind === 'unauth')) return;
+
+    const btns = $$('[data-bulk]'); btns.forEach(b => { b.disabled = true; });
+    const info = $('#usel-info'), queue = [...targets], fails = [], okKeys = [];
+    let done = 0;
+    const worker = async () => {
+      while (queue.length) {
+        const r = queue.shift();
+        try {
+          await api({ unauth: 'user_unauthorize', reconnect: 'user_reconnect', reset: 'user_reset_cooldown' }[kind], { body: { mac: r.mac, network_id: r.network_id } });
+          okKeys.push(rk(r));
+        } catch (err) { fails.push(`${r.name} (${r.mac}): ${err.message}`); }
+        info.innerHTML = `<span class="spin"></span> Working… ${++done}/${targets.length}`;
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    btns.forEach(b => { b.disabled = false; });
+    okKeys.forEach(k => st.sel.delete(k));
+    toast(`${kind === 'reset' ? 'Cooldown reset' : label}: ${okKeys.length} done${fails.length ? ', ' + fails.length + ' failed' : ''}`, fails.length ? 'error' : 'ok');
+    if (fails.length) modal({ title: `${fails.length} device${fails.length > 1 ? 's' : ''} failed`, html: `<ul style="padding-left:18px;margin:0">${fails.map(f => `<li>${esc(f)}</li>`).join('')}</ul>` });
+    await load();
+  }
+  $('#ubulk').addEventListener('click', e => {
+    const b = e.target.closest('[data-bulk]'); if (!b) return;
+    const [kind, scope] = b.dataset.bulk.split(':');
+    bulk(kind, scope);
+  });
 
   $('#unet').onchange = e => { st.net = e.target.value; st.ssid = ''; load(); };
   $('#ussid').onchange = e => { st.ssid = e.target.value; render(); };
