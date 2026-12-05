@@ -253,9 +253,14 @@ try {
             $u = unifi_for($net);
             try {
                 $u->unauthorize($mac);
-                $u->kick($mac);
             } catch (Throwable $e) {
-                json_out(['error' => 'Controller error: ' . $e->getMessage()], 502);
+                log_error("unauthorize {$mac} on {$net['name']}: " . $e->getMessage());
+                json_out(['error' => 'Controller refused "unauthorize": ' . ($e->getMessage() ?: 'no message')], 502);
+            }
+            try {
+                $u->kick($mac); // disconnects the device; not critical if it is already offline
+            } catch (Throwable $e) {
+                log_error("kick {$mac} on {$net['name']}: " . $e->getMessage());
             }
             $n = q("UPDATE sessions SET status='revoked', ended_at=?, ended_reason='admin' WHERE mac=? AND status='active'", [time(), $mac])->rowCount();
             log_activity((int)$net['id'], $mac, 'unauthorized', $n ? 'Session ended by admin' : 'Disconnected by admin');
@@ -284,7 +289,8 @@ try {
                     $u->kick($mac); // no time left: just force the device to reconnect
                 }
             } catch (Throwable $e) {
-                json_out(['error' => 'Controller error: ' . $e->getMessage()], 502);
+                log_error("reconnect {$mac} on {$net['name']}: " . $e->getMessage());
+                json_out(['error' => 'Controller error: ' . ($e->getMessage() ?: 'no message')], 502);
             }
             log_activity((int)$net['id'], $mac, 'reconnected', $mins ? "Re-authorized for {$mins} min" : 'Forced to reconnect');
             json_out(['ok' => true, 'minutes' => $mins]);
@@ -352,5 +358,6 @@ try {
     json_out(['error' => 'Unknown action'], 404);
 } catch (Throwable $e) {
     error_log('[admin] ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
+    log_error('admin ' . $action . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine());
     json_out(['error' => 'Server error: ' . $e->getMessage()], 500);
 }

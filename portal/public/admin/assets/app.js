@@ -26,7 +26,7 @@ async function api(action, { params = {}, body = null } = {}) {
     const snippet = text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
     throw new Error(`Server returned HTTP ${r.status}${snippet ? ': ' + snippet : ' with an empty reply (the web server or proxy stopped before PHP answered)'}`);
   }
-  if (!r.ok || j.error) throw new Error(j.error || 'HTTP ' + r.status);
+  if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}: ${text.slice(0, 200)}`);
   return j;
 }
 

@@ -285,6 +285,15 @@ function fmt_duration(int $sec): string
     return "{$s}s";
 }
 
+function log_error(string $msg): void
+{
+    $f = DATA_DIR . '/error.log';
+    if (is_file($f) && filesize($f) > 1048576) {
+        @rename($f, $f . '.1');
+    }
+    @file_put_contents($f, date('c') . "\t" . $msg . "\n", FILE_APPEND | LOCK_EX);
+}
+
 function log_activity(?int $networkId, ?string $mac, string $action, string $detail = ''): void
 {
     q('INSERT INTO activity(ts,network_id,mac,action,detail) VALUES(?,?,?,?,?)', [time(), $networkId, $mac, $action, $detail]);
