@@ -108,6 +108,43 @@ function sortRows(rows, { key, dir }) {
 }
 
 /* ================================================================== dashboard */
+const actLi = a => `<li><b>${esc(a.action.replace(/_/g, ' '))}</b> ${a.mac ? `<span class="mono">${esc(a.mac)}</span>` : ''} ${esc(a.detail || '')}
+  <div class="t">${fmtDate(a.ts)}${a.network_name ? ' · ' + esc(a.network_name) : ''}</div></li>`;
+
+function showAllActivity() {
+  modal({ title: 'All activity', wide: true, html: `<div id="al-list" class="alist"><p class="muted">Loading…</p></div>
+    <div class="pager"><span class="muted" id="al-info"></span><button class="btn sm" id="al-prev">Previous</button><button class="btn sm" id="al-next">Next</button></div>` });
+  let page = 1;
+  const load = async () => {
+    try {
+      const r = await api('activity', { params: { page, per: 50 } });
+      page = r.page;
+      $('#al-list').innerHTML = `<ul class="feed">${r.rows.map(actLi).join('') || '<li class="muted">No activity.</li>'}</ul>`;
+      $('#al-info').textContent = `${r.total} entr${r.total === 1 ? 'y' : 'ies'} · page ${r.page}/${r.pages}`;
+      $('#al-prev').disabled = r.page <= 1; $('#al-next').disabled = r.page >= r.pages;
+    } catch (e) { fail(e); }
+  };
+  $('#al-prev').onclick = () => { page--; load(); };
+  $('#al-next').onclick = () => { page++; load(); };
+  load();
+}
+
+async function clearActivity() {
+  const range = await modal({ title: 'Clear activity', html: `<p>Which activity do you want to delete?</p>
+    <div class="radios" style="flex-direction:column;gap:10px">
+      <label><input type="radio" name="clr" value="today" checked> Today</label>
+      <label><input type="radio" name="clr" value="7d"> Last 7 days</label>
+      <label><input type="radio" name="clr" value="all"> All</label></div>
+    <p class="muted">This only removes the log entries. Vouchers, sessions and cooldowns are not affected.</p>`,
+    buttons: [{ label: 'Cancel', value: false }, { label: 'Clear', cls: 'danger', value: root => $('input[name=clr]:checked', root).value }] });
+  if (!range) return false;
+  if (range === 'all' && !await confirmBox('Clear all activity', 'Delete <b>all</b> activity entries? This cannot be undone.', 'Delete all', true)) return false;
+  try {
+    const r = await api('activity_clear', { body: { range } });
+    toast(`Cleared ${r.deleted} entr${r.deleted === 1 ? 'y' : 'ies'}`, 'ok');
+    return true;
+  } catch (e) { fail(e); return false; }
+}
 async function pageDashboard(view) {
   view.innerHTML = `<h1>Dashboard</h1><p class="sub">Live overview across all networks.</p><div id="dash"><p class="muted">Loading…</p></div>`;
   const render = async () => {
@@ -141,9 +178,11 @@ async function pageDashboard(view) {
           <td><span class="dot" id="dot-${n.id}"></span><span id="st-${n.id}" class="muted">${n.enabled ? 'checking…' : 'disabled'}</span></td>
           <td id="cl-${n.id}">–</td><td id="gu-${n.id}">–</td><td id="ap-${n.id}">–</td>
           <td>${n.active_sessions}</td><td>${n.redeemed_24h}</td></tr>`).join('')}</tbody></table></div></div>
-      <div class="card"><h2>Recent activity</h2><ul class="feed">${d.activity.map(a =>
-        `<li><b>${esc(a.action.replace(/_/g, ' '))}</b> ${a.mac ? `<span class="mono">${esc(a.mac)}</span>` : ''} ${esc(a.detail || '')}
-          <div class="t">${fmtDate(a.ts)}${a.network_name ? ' · ' + esc(a.network_name) : ''}</div></li>`).join('') || '<li class="muted">Nothing yet.</li>'}</ul></div>`;
+      <div class="card"><div class="cardhead"><h2>Recent activity</h2>
+        <div class="actions"><button class="btn sm" id="act-all">Show all activity</button><button class="btn sm danger" id="act-clear">Clear activity</button></div></div>
+        <ul class="feed">${d.activity.map(actLi).join('') || '<li class="muted">Nothing yet.</li>'}</ul></div>`;
+    $('#act-all').onclick = showAllActivity;
+    $('#act-clear').onclick = async () => { if (await clearActivity()) render().catch(fail); };
     let online = 0, pending = d.networks.filter(n => n.enabled).length;
     d.networks.filter(n => n.enabled).forEach(async n => {
       let r;

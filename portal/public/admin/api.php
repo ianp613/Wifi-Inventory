@@ -353,7 +353,25 @@ try {
             json_out(['ok' => true]);
 
         case 'activity':
-            json_out(['rows' => all('SELECT a.*, n.name AS network_name FROM activity a LEFT JOIN networks n ON n.id=a.network_id ORDER BY a.id DESC LIMIT 100')]);
+            $per = max(10, min(200, (int)($_GET['per'] ?? 50)));
+            $total = (int)val('SELECT COUNT(*) FROM activity');
+            $pages = max(1, (int)ceil($total / $per));
+            $page = max(1, min($pages, (int)($_GET['page'] ?? 1)));
+            json_out(['rows' => all('SELECT a.*, n.name AS network_name FROM activity a LEFT JOIN networks n ON n.id=a.network_id ORDER BY a.id DESC LIMIT ? OFFSET ?', [$per, ($page - 1) * $per]),
+                'total' => $total, 'page' => $page, 'pages' => $pages]);
+
+        case 'activity_clear': // range: today | 7d | all
+            $range = (string)($in['range'] ?? '');
+            if ($range === 'all') {
+                $n = q('DELETE FROM activity')->rowCount();
+            } elseif ($range === 'today') {
+                $n = q('DELETE FROM activity WHERE ts>=?', [strtotime('today')])->rowCount();
+            } elseif ($range === '7d') {
+                $n = q('DELETE FROM activity WHERE ts>=?', [time() - 7 * 86400])->rowCount();
+            } else {
+                json_out(['error' => 'Invalid range'], 422);
+            }
+            json_out(['ok' => true, 'deleted' => $n]);
     }
     json_out(['error' => 'Unknown action'], 404);
 } catch (Throwable $e) {

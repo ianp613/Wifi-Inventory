@@ -167,3 +167,7 @@ td.mono,.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.85rem
 /* devices that are not connected right now: greyed out like the UniFi client list */
 tr.offline td{color:#a0a7b2}
 tr.offline td .badge{opacity:.75}
+
+.cardhead{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.cardhead h2{margin:0}
+.alist{max-height:55vh;overflow:auto}
