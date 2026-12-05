@@ -358,9 +358,9 @@ async function pageUsers(view) {
         else if (r.is_guest && r.authorized) status = badge('Guest (no voucher)', 'blue');
         const a = [];
         if (r.online && r.is_guest) a.push(`<button class="btn sm danger" data-act="unauth">Unauthorize</button>`); // only for guest-WiFi / guest SSID connections
-        a.push(`<button class="btn sm" data-act="reconnect">Reconnect</button>`);                                    // everyone
+        if (r.online) a.push(`<button class="btn sm" data-act="reconnect">Reconnect</button>`);                      // connected devices only
         if (r.state === 'cooldown') a.push(`<button class="btn sm" data-act="reset">Reset cooldown</button>`);
-        return `<tr data-mac="${r.mac}" data-net="${r.network_id}"><td><input type="checkbox" class="usel" data-key="${rk(r)}" ${st.sel.has(rk(r)) ? 'checked' : ''}></td><td>${esc(r.name)}</td><td class="mono">${r.mac}</td>${multi ? `<td>${esc(r.network)}</td>` : ''}
+        return `<tr class="${r.online ? '' : 'offline'}" data-mac="${r.mac}" data-net="${r.network_id}"><td><input type="checkbox" class="usel" data-key="${rk(r)}" ${st.sel.has(rk(r)) ? 'checked' : ''}></td><td>${esc(r.name)}</td><td class="mono">${r.mac}</td>${multi ? `<td>${esc(r.network)}</td>` : ''}
           <td>${esc(r.ssid || '—')}</td><td class="exp-${exp}">${exp}</td><td>${esc(r.ip || '—')}</td><td>${r.online && r.uptime ? fmtDur(r.uptime) : '—'}</td>
           <td>${status}</td><td><div class="actions">${a.join('') || '<span class="muted">—</span>'}</div></td></tr>`;
       }).join('') || `<tr><td colspan="10" class="empty">No devices match.</td></tr>`}</tbody>`;
@@ -392,9 +392,10 @@ async function pageUsers(view) {
     // "all connected" = online devices shown; "reset cooldown for all" = every device shown that is in cooldown (they are often offline)
     const pool = st.view.filter(r => scope === 'sel' ? st.sel.has(rk(r)) : (kind === 'reset' || r.online));
     const targets = kind === 'unauth' ? pool.filter(r => r.online && r.is_guest) // Unauthorize only applies to connected guest devices
-      : kind === 'reset' ? pool.filter(r => r.state === 'cooldown') : pool;
+      : kind === 'reset' ? pool.filter(r => r.state === 'cooldown')
+      : pool.filter(r => r.online); // Reconnect only applies to connected devices
     if (!targets.length) return toast(kind === 'reset' ? (scope === 'sel' ? 'None of the selected devices is in cooldown' : 'No device in the list is in cooldown')
-      : scope === 'sel' ? 'Select devices first (Unauthorize only works on connected guest devices)' : 'No connected devices in the list match', 'error');
+      : scope === 'sel' ? 'Select connected devices first (Reconnect and Unauthorize only work on connected devices)' : 'No connected devices in the list match', 'error');
     const label = { unauth: 'Unauthorize', reconnect: 'Reconnect', reset: 'Reset cooldown for' }[kind];
     const skipped = pool.length - targets.length;
     const msg = (kind === 'reset'
@@ -403,7 +404,7 @@ async function pageUsers(view) {
       ? `Disconnect <b>${targets.length}</b> device${targets.length > 1 ? 's' : ''} and end their voucher sessions? Each device's cooldown starts now.`
       : `Reconnect <b>${targets.length}</b> device${targets.length > 1 ? 's' : ''}? Devices with voucher time left are re-authorized for the time that remains; the others are just disconnected so they reconnect.`)
       + (scope === 'all' ? '<br><br>This applies to the devices currently shown in the list (filters apply).' : '')
-      + (skipped ? `<br><br>${skipped} selected device${skipped > 1 ? 's are' : ' is'} skipped (${kind === 'reset' ? 'not in cooldown' : 'not a connected guest device'}).` : '');
+      + (skipped ? `<br><br>${skipped} selected device${skipped > 1 ? 's are' : ' is'} skipped (${kind === 'reset' ? 'not in cooldown' : kind === 'unauth' ? 'not a connected guest device' : 'offline'}).` : '');
     if (!await confirmBox(`${label} ${targets.length} device${targets.length > 1 ? 's' : ''}`, msg, kind === 'reset' ? 'Reset cooldown' : label, kind === 'unauth')) return;
 
     const btns = $$('[data-bulk]'); btns.forEach(b => { b.disabled = true; });
