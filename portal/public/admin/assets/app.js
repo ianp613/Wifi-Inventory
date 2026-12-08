@@ -722,15 +722,16 @@ function svgChart(points, series, { fmt = String, step = 1800 } = {}) {
 }
 async function pageTraffic(view) {
   const { networks } = await api('networks');
-  let net = 0, rng = 'today';
+  let net = 0, rng = 'today', day = '';
   view.innerHTML = `<h1>Traffic</h1><p class="sub">Wi-Fi data usage and connected devices, saved every 5 minutes.</p>
   <div class="card" style="margin-bottom:16px"><div class="actions">
     <select id="t-net"><option value="0">All networks</option>${networks.map(n => `<option value="${n.id}">${esc(n.name)}</option>`).join('')}</select>
     <span class="tabs" style="margin:0">${[['today', 'Today'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days']].map(([v, l]) => `<button class="btn sm ${v === rng ? 'primary' : ''}" data-r="${v}">${l}</button>`).join('')}</span>
+    <span class="actions" style="gap:6px"><label style="margin:0">Date</label><input type="date" id="t-date" max="${new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10)}" style="width:auto"></span>
     <button class="btn sm" id="t-now">Collect now</button></div></div><div id="t-body"><p class="muted">Loading…</p></div>`;
   const load = async () => {
-    const d = await api('traffic_history', { params: { network_id: net, range: rng } });
-    const stale = !d.last_sample || Date.now() / 1000 - d.last_sample > 900;
+    const d = await api('traffic_history', { params: { network_id: net, range: rng, date: day } });
+    const stale = rng !== 'date' && (!d.last_sample || Date.now() / 1000 - d.last_sample > 900);
     $('#t-body').innerHTML = `
       ${stale ? `<div class="alert warn" style="margin-bottom:16px">${d.last_sample ? 'No traffic sample for over 15 minutes (last: ' + fmtDate(d.last_sample) + ').' : 'No traffic has been collected yet.'} Samples are taken by <span class="mono">bin/maintenance.php</span> — schedule it every minute (see README), or press “Collect now”.</div>` : ''}
       <div class="grid stats">
@@ -738,7 +739,7 @@ async function pageTraffic(view) {
         <div class="stat"><div class="n">${fmtBytes(d.totals.up)}</div><div class="l">Uploaded</div></div>
         <div class="stat"><div class="n">${fmtBytes(d.totals.down + d.totals.up)}</div><div class="l">Total</div></div>
         <div class="stat"><div class="n">${d.totals.peak_clients}</div><div class="l">Peak devices online</div></div></div>
-      <div class="card" style="margin-bottom:16px"><h2>Data usage</h2>${svgChart(d.points, [{ key: 'down', label: 'Download', color: '#0d6efd' }, { key: 'up', label: 'Upload', color: '#f59e0b' }], { fmt: fmtBytes, step: d.step })}</div>
+      <div class="card" style="margin-bottom:16px"><h2>Data usage${rng === 'date' ? ' – ' + esc(day) + ' (hourly)' : ''}</h2>${svgChart(d.points, [{ key: 'down', label: 'Download', color: '#0d6efd' }, { key: 'up', label: 'Upload', color: '#f59e0b' }], { fmt: fmtBytes, step: d.step })}</div>
       <div class="card" style="margin-bottom:16px"><h2>Devices online</h2>${svgChart(d.points, [{ key: 'clients', label: 'All devices', color: '#6366f1' }, { key: 'guests', label: 'Guests', color: '#10b981' }], { fmt: v => Math.round(v), step: d.step })}</div>
       <div class="card" style="margin-bottom:16px"><h2>By network</h2><div class="tablewrap"><table><thead><tr><th>Network</th><th>Devices</th><th>Download</th><th>Upload</th><th>Total</th></tr></thead><tbody>
         ${d.per_network.map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${r.devices}</td><td>${fmtBytes(r.down)}</td><td>${fmtBytes(r.up)}</td><td>${fmtBytes(r.down + r.up)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No data yet</td></tr>'}</tbody></table></div></div>
@@ -747,7 +748,11 @@ async function pageTraffic(view) {
   };
   const safe = () => load().catch(fail);
   $('#t-net').onchange = e => { net = +e.target.value; safe(); };
-  $$('[data-r]', view).forEach(b => b.onclick = () => { rng = b.dataset.r; $$('[data-r]', view).forEach(x => x.classList.toggle('primary', x === b)); safe(); });
+  $$('[data-r]', view).forEach(b => b.onclick = () => { rng = b.dataset.r; day = ''; $('#t-date').value = ''; $$('[data-r]', view).forEach(x => x.classList.toggle('primary', x === b)); safe(); });
+  $('#t-date').onchange = e => {
+    day = e.target.value; if (!day) return;
+    rng = 'date'; $$('[data-r]', view).forEach(x => x.classList.remove('primary')); safe();
+  };
   $('#t-now').onclick = async e => {
     const b = e.currentTarget; b.disabled = true; b.innerHTML = '<span class="spin"></span>Collecting…';
     try { await api('traffic_collect', { body: {} }); await load(); toast('Traffic collected', 'ok'); } catch (err) { fail(err); }

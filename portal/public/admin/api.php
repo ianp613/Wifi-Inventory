@@ -118,16 +118,26 @@ try {
 
         case 'traffic_history':
             $nid = (int)($_GET['network_id'] ?? 0);
-            $rngName = in_array($_GET['range'] ?? '', ['today', '7d', '30d'], true) ? $_GET['range'] : 'today';
+            $rngName = in_array($_GET['range'] ?? '', ['today', '7d', '30d', 'date'], true) ? $_GET['range'] : 'today';
             $now = time();
-            $since = $rngName === 'today' ? strtotime('today') : $now - ($rngName === '7d' ? 7 : 30) * 86400;
-            $step = $rngName === 'today' ? 1800 : ($rngName === '7d' ? 21600 : 86400);
+            $until = $now;
+            if ($rngName === 'date') {
+                $d = (string)($_GET['date'] ?? '');
+                $t0 = preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) ? strtotime($d . ' 00:00:00') : false;
+                if (!$t0) json_out(['error' => 'Invalid date'], 422);
+                $since = $t0;
+                $until = min($now, $t0 + 86400 - 1);
+                $step = 3600;
+            } else {
+                $since = $rngName === 'today' ? strtotime('today') : $now - ($rngName === '7d' ? 7 : 30) * 86400;
+                $step = $rngName === 'today' ? 1800 : ($rngName === '7d' ? 21600 : 86400);
+            }
             $swap = (int)settings()['traffic_swap_direction'] === 1;
-            $w = 'ts>=?' . ($nid ? ' AND network_id=?' : '');
-            $p = $nid ? [$since, $nid] : [$since];
+            $w = 'ts>=? AND ts<=?' . ($nid ? ' AND network_id=?' : '');
+            $p = $nid ? [$since, $until, $nid] : [$since, $until];
             $first = (int)(floor($since / $step) * $step);
             $pts = [];
-            for ($t = $first; $t <= $now; $t += $step) $pts[$t] = ['t' => $t, 'down' => 0, 'up' => 0, 'clients' => 0, 'guests' => 0];
+            for ($t = $first; $t <= $until; $t += $step) $pts[$t] = ['t' => $t, 'down' => 0, 'up' => 0, 'clients' => 0, 'guests' => 0];
             foreach (all("SELECT ts, network_id, clients, guests, rx, tx FROM traffic_samples WHERE $w ORDER BY ts", $p) as $r) {
                 $b = (int)(floor($r['ts'] / $step) * $step);
                 if (!isset($pts[$b])) continue;
@@ -147,8 +157,9 @@ try {
             }
             unset($pt);
             $dayFrom = date('Y-m-d', $since);
-            $wu = 'day>=?' . ($nid ? ' AND network_id=?' : '');
-            $pu = $nid ? [$dayFrom, $nid] : [$dayFrom];
+            $dayTo = date('Y-m-d', $until);
+            $wu = 'day>=? AND day<=?' . ($nid ? ' AND network_id=?' : '');
+            $pu = $nid ? [$dayFrom, $dayTo, $nid] : [$dayFrom, $dayTo];
             $perNet = all("SELECT n.id, n.name, SUM(u.rx) rx, SUM(u.tx) tx, COUNT(DISTINCT u.mac) devices
                 FROM client_usage u JOIN networks n ON n.id=u.network_id WHERE u.$wu GROUP BY n.id ORDER BY (SUM(u.rx)+SUM(u.tx)) DESC", $pu);
             $top = all("SELECT u.mac, MAX(u.name) name, MAX(u.ssid) ssid, n.name network, SUM(u.rx) rx, SUM(u.tx) tx
@@ -359,7 +370,9 @@ try {
             try {
                 $u->kick($mac); // disconnects the device; not critical if it is already offline
             } catch (Throwable $e) {
-                log_error("kick {$mac} on {$net['name']}: " . $e->getMessage());
+                if (!str_contains($e->getMessage(), 'UnknownStation')) { // "not connected right now" is normal
+                    log_error("kick {$mac} on {$net['name']}: " . $e->getMessage());
+                }
             }
             $n = q("UPDATE sessions SET status='revoked', ended_at=?, ended_reason='admin' WHERE mac=? AND status='active'", [time(), $mac])->rowCount();
             log_activity((int)$net['id'], $mac, 'unauthorized', $n ? 'Session ended by admin' : 'Disconnected by admin');
