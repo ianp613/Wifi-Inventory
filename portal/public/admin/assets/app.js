@@ -739,7 +739,7 @@ async function pageTraffic(view) {
         <div class="stat"><div class="n">${fmtBytes(d.totals.up)}</div><div class="l">Uploaded</div></div>
         <div class="stat"><div class="n">${fmtBytes(d.totals.down + d.totals.up)}</div><div class="l">Total</div></div>
         <div class="stat"><div class="n">${d.totals.peak_clients}</div><div class="l">Peak devices online</div></div></div>
-      <div class="card" style="margin-bottom:16px"><h2>Data usage${rng === 'date' ? ' – ' + esc(day) + ' (hourly)' : ''}</h2>${svgChart(d.points, [{ key: 'down', label: 'Download', color: '#0d6efd' }, { key: 'up', label: 'Upload', color: '#f59e0b' }], { fmt: fmtBytes, step: d.step })}</div>
+      <div class="card" style="margin-bottom:16px"><h2>Data usage${rng === 'date' ? ' – ' + esc(day) + ' (every 30 minutes)' : ''}</h2>${svgChart(d.points, [{ key: 'down', label: 'Download', color: '#0d6efd' }, { key: 'up', label: 'Upload', color: '#f59e0b' }], { fmt: fmtBytes, step: d.step })}</div>
       <div class="card" style="margin-bottom:16px"><h2>Devices online</h2>${svgChart(d.points, [{ key: 'clients', label: 'All devices', color: '#6366f1' }, { key: 'guests', label: 'Guests', color: '#10b981' }], { fmt: v => Math.round(v), step: d.step })}</div>
       <div class="card" style="margin-bottom:16px"><h2>By network</h2><div class="tablewrap"><table><thead><tr><th>Network</th><th>Devices</th><th>Download</th><th>Upload</th><th>Total</th></tr></thead><tbody>
         ${d.per_network.map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${r.devices}</td><td>${fmtBytes(r.down)}</td><td>${fmtBytes(r.up)}</td><td>${fmtBytes(r.down + r.up)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No data yet</td></tr>'}</tbody></table></div></div>

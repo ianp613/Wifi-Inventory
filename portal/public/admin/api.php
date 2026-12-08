@@ -127,7 +127,7 @@ try {
                 if (!$t0) json_out(['error' => 'Invalid date'], 422);
                 $since = $t0;
                 $until = min($now, $t0 + 86400 - 1);
-                $step = 3600;
+                $step = 1800;
             } else {
                 $since = $rngName === 'today' ? strtotime('today') : $now - ($rngName === '7d' ? 7 : 30) * 86400;
                 $step = $rngName === 'today' ? 1800 : ($rngName === '7d' ? 21600 : 86400);
