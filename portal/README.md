@@ -94,3 +94,6 @@ Linux cron: `* * * * * php /path/to/portal/bin/maintenance.php`
 
 ### Behind a proxy / tunnel
 If the portal is reached through a reverse proxy or tunnel, set the environment variable `PORTAL_TRUST_PROXY=1` so the real client IP is used for lockouts and logs. Without it all guests share the proxy's IP.
+
+### Sites & APs
+The **Sites & APs** page shows every controller and access point live (online/offline, clients, SSIDs in use, uptime, firmware) and keeps an up/down history. Outages are only recorded while someone has the page open or `bin/maintenance.php` is scheduled (every minute), so keep the scheduled task running.

@@ -44,6 +44,7 @@ $v = max(filemtime(__DIR__ . '/assets/app.js'), filemtime(__DIR__ . '/assets/app
         <a href="#dashboard" data-nav="dashboard">Dashboard</a>
         <a href="#vouchers" data-nav="vouchers">Vouchers</a>
         <a href="#users" data-nav="users">User List</a>
+        <a href="#sites" data-nav="sites">Sites &amp; APs</a>
         <a href="#traffic" data-nav="traffic">Traffic</a>
         <a href="#security" data-nav="security">Security</a>
         <div class="nav-sep">Settings</div>

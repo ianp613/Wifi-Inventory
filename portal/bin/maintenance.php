@@ -29,5 +29,6 @@ foreach (networks(true) as $net) {
         fwrite(STDERR, "[{$net['name']}] " . $e->getMessage() . "\n");
     }
 }
+run_site_check();
 $t = run_traffic_collection(false);
 echo date('c') . " expired=$n traffic_networks=" . count($t) . "\n";

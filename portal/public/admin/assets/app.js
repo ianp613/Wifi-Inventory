@@ -697,6 +697,61 @@ async function pageAccount(view) {
   };
 }
 
+/* ================================================================== sites */
+async function pageSites(view) {
+  view.innerHTML = `<h1>Sites &amp; Access Points</h1><p class="sub">Live status of every controller and access point. Refreshes every 30 seconds.</p>
+  <div class="actions" style="margin-bottom:14px"><button class="btn sm" id="si-ref">Refresh</button><span class="muted" id="si-upd"></span></div>
+  <div id="si-body"><p class="muted">Loading…</p></div>
+  <div class="card" style="margin-top:16px"><div class="cardhead"><h2>Up / down history</h2><button class="btn sm" id="si-all">Show all history</button></div><div id="si-ev"></div></div>`;
+  const evLabel = { ap_down: ['AP down', 'red'], ap_up: ['AP back up', 'green'], controller_down: ['Controller unreachable', 'red'], controller_up: ['Controller reachable', 'green'] };
+  const evRows = rows => `<div class="tablewrap"><table><thead><tr><th>Time</th><th>Event</th><th>Network</th><th>Detail</th></tr></thead><tbody>${rows.map(r => `<tr><td>${fmtDate(r.ts)}</td><td>${badge(...(evLabel[r.type] || [r.type, '']))}</td><td>${esc(r.network || '—')}</td><td>${esc(r.detail)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">No outages recorded yet</td></tr>'}</tbody></table></div>`;
+  $('#si-all').onclick = () => {
+    let page = 1;
+    const bg = document.createElement('div');
+    bg.className = 'modal-bg';
+    bg.innerHTML = `<div class="modal wide" role="dialog"><h2>All up / down history</h2><div class="mbody" id="sh-body"><p class="muted">Loading…</p></div><div class="foot"><button class="btn" data-x>Close</button></div></div>`;
+    $('#modal-root').append(bg);
+    bg.addEventListener('click', e => { if (e.target === bg || e.target.closest('[data-x]')) bg.remove(); });
+    const go = async () => {
+      try {
+        const d = await api('sites_events', { params: { page, per: 20 } });
+        page = d.page;
+        $('#sh-body', bg).innerHTML = evRows(d.rows) + `<div class="actions" style="margin-top:10px;justify-content:space-between"><span class="muted">${d.total} event${d.total === 1 ? '' : 's'}</span><span class="actions"><button class="btn sm" data-pg="-1" ${d.page <= 1 ? 'disabled' : ''}>Prev</button><span>${d.page} / ${d.pages}</span><button class="btn sm" data-pg="1" ${d.page >= d.pages ? 'disabled' : ''}>Next</button></span></div>`;
+      } catch (e) { fail(e); }
+    };
+    bg.addEventListener('click', e => { const g = e.target.closest('[data-pg]'); if (g) { page += +g.dataset.pg; go(); } });
+    go();
+  };
+  const load = async () => {
+    const [d, ev] = await Promise.all([api('sites'), api('sites_events', { params: { per: 10 } })]);
+    let apT = 0, apUp = 0, cl = 0, bad = 0;
+    d.sites.forEach(s => { cl += s.clients; if (!s.ok) bad++; s.aps.forEach(a => { apT++; if (a.status === 'online') apUp++; }); });
+    const stat = (n, l, red) => `<div class="stat"><div class="n" style="${red && n ? 'color:var(--red)' : ''}">${n}</div><div class="l">${l}</div></div>`;
+    const sinceTxt = t => t ? fmtDur(d.now - t) : '';
+    $('#si-body').innerHTML = `<div class="grid stats">${stat(`${apUp} / ${apT}`, 'Access points online')}${stat(apT - apUp, 'Access points down', 1)}${stat(cl, 'Clients connected')}${stat(bad, 'Controllers unreachable', 1)}</div>`
+      + d.sites.map(s => `<div class="card" style="margin-bottom:16px"><div class="cardhead"><h2>${esc(s.name)} ${s.ok ? badge('Controller online', 'green') : badge('Controller unreachable', 'red')}</h2>
+        <span class="muted">${s.ok ? `${s.clients} client${s.clients === 1 ? '' : 's'} (${s.guests} guest) · ${s.ms} ms` : ''}</span></div>
+        ${s.ok ? `${s.ssids.length ? `<div style="margin-bottom:10px">${s.ssids.map(x => badge(`${x.ssid}: ${x.count}`, 'blue')).join(' ')}</div>` : ''}
+        <div class="tablewrap"><table><thead><tr><th>Status</th><th>Access point</th><th>IP</th><th>Model</th><th>Clients</th><th>SSIDs in use</th><th>Uptime</th><th>Firmware</th></tr></thead><tbody>
+        ${s.aps.map(a => `<tr class="${a.status === 'online' ? '' : 'offline'}"><td>${badge(a.label, a.status === 'online' ? 'green' : a.status === 'busy' ? 'amber' : 'red')}${a.status !== 'online' && a.since ? `<div class="muted" style="font-size:.78rem">for ${sinceTxt(a.since)}</div>` : ''}</td>
+          <td><b>${esc(a.name)}</b><div class="mono muted" style="font-size:.78rem">${esc(a.mac)}</div></td><td class="mono">${esc(a.ip || '—')}</td><td>${esc(a.model || '—')}</td>
+          <td><b>${a.clients}</b></td><td>${Object.entries(a.ssids).map(([n, c]) => `${esc(n)} <span class="muted">(${c})</span>`).join('<br>') || '<span class="muted">' + (a.broadcasting.length ? esc(a.broadcasting.join(', ')) + ' (idle)' : '—') + '</span>'}</td>
+          <td>${a.uptime ? fmtDur(a.uptime) : '—'}</td><td class="mono">${esc(a.version || '—')}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">No access points found</td></tr>'}</tbody></table></div>`
+        : `<div class="alert warn">Cannot reach this controller: ${esc(s.error || 'unknown error')}${s.since ? ' (for ' + sinceTxt(s.since) + ')' : ''}</div>`}</div>`).join('');
+    $('#si-ev').innerHTML = evRows(ev.rows) + (ev.total > ev.rows.length ? `<div class="muted" style="margin-top:8px">Showing the latest ${ev.rows.length} of ${ev.total}</div>` : '');
+    $('#si-upd').textContent = 'Updated ' + new Date().toLocaleTimeString();
+  };
+  const run = async () => {
+    const b = $('#si-ref'); if (!b) return;
+    b.disabled = true; b.innerHTML = '<span class="spin"></span>Refreshing…';
+    try { await load(); } catch (e) { fail(e); }
+    b.disabled = false; b.textContent = 'Refresh';
+  };
+  $('#si-ref').onclick = run;
+  timers.push(setInterval(() => { if ($('#si-ref') && !$('#si-ref').disabled) run(); }, 30000));
+  await run();
+}
+
 /* ================================================================== traffic */
 function fmtBytes(b) {
   b = +b || 0;
@@ -762,8 +817,8 @@ async function pageTraffic(view) {
 }
 
 /* ================================================================== security */
-const SEC_LABEL = { wrong_code: 'Wrong code', locked: 'Locked out', cooldown_blocked: 'Cooldown hit', admin_login_ok: 'Admin sign-in', admin_login_fail: 'Admin sign-in failed', password_changed: 'Password changed' };
-const SEC_CLS = { wrong_code: 'amber', locked: 'red', cooldown_blocked: 'amber', admin_login_ok: 'green', admin_login_fail: 'red', password_changed: 'green' };
+const SEC_LABEL = { wrong_code: 'Wrong code', locked: 'Locked out', cooldown_blocked: 'Cooldown hit', admin_login_ok: 'Admin sign-in', admin_login_fail: 'Admin sign-in failed', password_changed: 'Password changed', ap_down: 'AP down', ap_up: 'AP back up', controller_down: 'Controller unreachable', controller_up: 'Controller reachable' };
+const SEC_CLS = { wrong_code: 'amber', locked: 'red', cooldown_blocked: 'amber', admin_login_ok: 'green', admin_login_fail: 'red', password_changed: 'green', ap_down: 'red', ap_up: 'green', controller_down: 'red', controller_up: 'green' };
 async function pageSecurity(view) {
   let rng = '24h', type = '', page = 1;
   view.innerHTML = `<h1>Security</h1><p class="sub">Voucher guessing, abuse and admin sign-in activity.</p>
@@ -804,7 +859,7 @@ async function pageSecurity(view) {
 }
 
 /* ================================================================== router */
-const pages = { dashboard: pageDashboard, vouchers: pageVouchers, users: pageUsers, traffic: pageTraffic, security: pageSecurity, captive: pageCaptive, usersettings: pageUserSettings, networks: pageNetworks, account: pageAccount };
+const pages = { dashboard: pageDashboard, vouchers: pageVouchers, users: pageUsers, sites: pageSites, traffic: pageTraffic, security: pageSecurity, captive: pageCaptive, usersettings: pageUserSettings, networks: pageNetworks, account: pageAccount };
 
 async function route() {
   timers.forEach(clearInterval); timers = [];

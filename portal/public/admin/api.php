@@ -69,6 +69,31 @@ try {
             log_security('password_changed', null, null, 'user=' . $newUser);
             json_out(['ok' => true]);
 
+        /* ================= sites / access points ================= */
+        case 'sites':
+            $out = [];
+            foreach (networks(true) as $net) {
+                $snap = site_snapshot($net);
+                record_site_state($snap);
+                $since = [];
+                foreach (all('SELECT mac, since FROM ap_state WHERE network_id=?', [$net['id']]) as $r) $since[$r['mac']] = (int)$r['since'];
+                foreach ($snap['aps'] as &$a) $a['since'] = $since[$a['mac']] ?? null;
+                unset($a);
+                $snap['since'] = $since['controller'] ?? null;
+                $out[] = $snap;
+            }
+            json_out(['sites' => $out, 'now' => time()]);
+
+        case 'sites_events':
+            $per = max(5, min(100, (int)($_GET['per'] ?? 10)));
+            $page = max(1, (int)($_GET['page'] ?? 1));
+            $in_ = "e.type IN('ap_down','ap_up','controller_down','controller_up')";
+            $total = (int)val("SELECT COUNT(*) FROM security_events e WHERE $in_");
+            $pages = max(1, (int)ceil($total / $per));
+            $page = min($page, $pages);
+            json_out(['rows' => all("SELECT e.ts, e.type, e.detail, n.name network FROM security_events e LEFT JOIN networks n ON n.id=e.network_id
+                WHERE $in_ ORDER BY e.id DESC LIMIT $per OFFSET " . (($page - 1) * $per)), 'total' => $total, 'page' => $page, 'pages' => $pages]);
+
         /* ================= security ================= */
         case 'security_summary':
             $rng = ['24h' => 86400, '7d' => 7 * 86400, '30d' => 30 * 86400][(string)($_GET['range'] ?? '24h')] ?? 86400;

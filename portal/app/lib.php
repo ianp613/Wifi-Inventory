@@ -36,6 +36,9 @@ function db(): PDO
     if ($ver < 2) {
         migrate_v2($pdo);
     }
+    if ($ver < 3) {
+        migrate_v3($pdo);
+    }
     return $pdo;
 }
 
@@ -124,6 +127,18 @@ function migrate_v2(PDO $pdo): void
     CREATE INDEX IF NOT EXISTS idx_sec_type ON security_events(type, ts);
     ");
     $pdo->exec('PRAGMA user_version=2');
+}
+
+/** v3: last known state of every access point / controller (for up-down alerts) */
+function migrate_v3(PDO $pdo): void
+{
+    $pdo->exec("
+    CREATE TABLE IF NOT EXISTS ap_state(
+        network_id INTEGER NOT NULL, mac TEXT NOT NULL, name TEXT, state INTEGER NOT NULL, since INTEGER NOT NULL, seen INTEGER NOT NULL,
+        PRIMARY KEY(network_id, mac)
+    );
+    ");
+    $pdo->exec('PRAGMA user_version=3');
 }
 
 function q(string $sql, array $p = []): PDOStatement
@@ -699,4 +714,118 @@ function purge_old_history(): void
     q('DELETE FROM traffic_samples WHERE ts<?', [time() - 90 * 86400]);
     q('DELETE FROM client_usage WHERE day<?', [date('Y-m-d', time() - 365 * 86400)]);
     q('DELETE FROM security_events WHERE ts<?', [time() - 180 * 86400]);
+}
+
+
+/* ====================================================================== site / access point monitoring */
+
+function ap_state_label(int $st): array
+{
+    // UniFi device states: 1 connected, 0 disconnected, 4 upgrading, 5 provisioning, 6 heartbeat missed, 7 adopting, 9 adoption failed, 11 isolated
+    return match ($st) {
+        1 => ['online', 'Online'],
+        4 => ['busy', 'Updating'],
+        5 => ['busy', 'Provisioning'],
+        7 => ['busy', 'Adopting'],
+        6 => ['offline', 'Heartbeat missed'],
+        9 => ['offline', 'Adoption failed'],
+        11 => ['offline', 'Isolated'],
+        default => ['offline', 'Offline'],
+    };
+}
+
+/** Live status of one site: access points (state, clients, SSIDs) and totals. Never throws. */
+function site_snapshot(array $net): array
+{
+    $t0 = microtime(true);
+    $out = ['id' => (int)$net['id'], 'name' => $net['name'], 'ok' => false, 'aps' => [], 'ssids' => [], 'clients' => 0, 'guests' => 0];
+    try {
+        $u = unifi_for($net);
+        $devs = $u->accessPoints();
+        $clients = array_values(array_filter($u->clients(), fn($c) => empty($c['is_wired'])));
+        $ssids = [];
+        foreach ($clients as $c) {
+            $out['clients']++;
+            if (!empty($c['is_guest'])) $out['guests']++;
+            $e = (string)($c['essid'] ?? '');
+            if ($e !== '') $ssids[$e] = ($ssids[$e] ?? 0) + 1;
+        }
+        $byAp = [];
+        foreach ($clients as $c) {
+            $am = strtolower((string)($c['ap_mac'] ?? ''));
+            if ($am !== '') $byAp[$am][(string)($c['essid'] ?? '?')] = ($byAp[$am][(string)($c['essid'] ?? '?')] ?? 0) + 1;
+        }
+        foreach ($devs as $d) {
+            $mac = strtolower((string)($d['mac'] ?? ''));
+            $st = (int)($d['state'] ?? 0);
+            [$cls, $label] = ap_state_label($st);
+            $aps = $byAp[$mac] ?? [];
+            if (!$aps && $cls === 'online') { // fall back to the AP's own SSID table
+                foreach ($d['vap_table'] ?? [] as $v) {
+                    if (!empty($v['essid']) && (int)($v['num_sta'] ?? 0) > 0) $aps[$v['essid']] = ($aps[$v['essid']] ?? 0) + (int)$v['num_sta'];
+                }
+            }
+            $all = [];
+            foreach ($d['vap_table'] ?? [] as $v) {
+                if (!empty($v['essid'])) $all[$v['essid']] = true;
+            }
+            $out['aps'][] = [
+                'mac' => $mac, 'name' => (string)($d['name'] ?? $mac), 'ip' => (string)($d['ip'] ?? ''), 'model' => (string)($d['model'] ?? ''),
+                'state' => $st, 'status' => $cls, 'label' => $label, 'clients' => $cls === 'online' ? array_sum($aps) : 0,
+                'ssids' => $cls === 'online' ? $aps : [], 'broadcasting' => array_keys($all),
+                'uptime' => $cls === 'online' ? (int)($d['uptime'] ?? 0) : 0, 'version' => (string)($d['version'] ?? ''),
+                'last_seen' => (int)($d['last_seen'] ?? 0),
+            ];
+        }
+        usort($out['aps'], fn($a, $b) => [$a['status'] === 'online', $a['name']] <=> [$b['status'] === 'online', $b['name']]);
+        arsort($ssids);
+        foreach ($ssids as $n => $c) $out['ssids'][] = ['ssid' => $n, 'count' => $c];
+        $out['ok'] = true;
+    } catch (Throwable $e) {
+        $out['error'] = $e->getMessage();
+    }
+    $out['ms'] = (int)((microtime(true) - $t0) * 1000);
+    return $out;
+}
+
+/** Compare a snapshot with the last known state and log up/down changes. */
+function record_site_state(array $snap): void
+{
+    $nid = (int)$snap['id'];
+    $now = time();
+    $set = function (string $mac, string $name, int $state) use ($nid, $now, $snap) {
+        $prev = one('SELECT * FROM ap_state WHERE network_id=? AND mac=?', [$nid, $mac]);
+        $isCtl = $mac === 'controller';
+        $up = $state === 1;
+        if (!$prev) {
+            q('INSERT INTO ap_state(network_id,mac,name,state,since,seen) VALUES(?,?,?,?,?,?)', [$nid, $mac, $name, $state, $now, $now]);
+            if (!$up && !($state >= 4 && $state <= 7 && $state !== 6)) log_security($isCtl ? 'controller_down' : 'ap_down', $mac, $nid, $name, '');
+            return;
+        }
+        $wasUp = (int)$prev['state'] === 1;
+        $transitional = in_array($state, [4, 5, 7], true);
+        if ($transitional) { // updating/provisioning: not an outage, keep the previous state
+            q('UPDATE ap_state SET seen=?, name=? WHERE network_id=? AND mac=?', [$now, $name, $nid, $mac]);
+            return;
+        }
+        if ($wasUp !== $up) {
+            $dur = $now - (int)$prev['since'];
+            log_security($isCtl ? ($up ? 'controller_up' : 'controller_down') : ($up ? 'ap_up' : 'ap_down'), $mac, $nid,
+                $name . ($up ? ' back after ' . fmt_duration($dur) : ''), '');
+            q('UPDATE ap_state SET state=?, since=?, seen=?, name=? WHERE network_id=? AND mac=?', [$state, $now, $now, $name, $nid, $mac]);
+        } else {
+            q('UPDATE ap_state SET seen=?, name=?, state=? WHERE network_id=? AND mac=?', [$now, $name, $state, $nid, $mac]);
+        }
+    };
+    if (!$snap['ok']) {
+        $set('controller', $snap['name'], 0);
+        return;
+    }
+    $set('controller', $snap['name'], 1);
+    foreach ($snap['aps'] as $a) $set($a['mac'], $a['name'], (int)$a['state']);
+}
+
+function run_site_check(): void
+{
+    foreach (networks(true) as $net) record_site_state(site_snapshot($net));
 }
