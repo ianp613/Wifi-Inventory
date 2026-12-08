@@ -29,8 +29,12 @@ function db(): PDO
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
     ]);
     $pdo->exec('PRAGMA busy_timeout=8000; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;');
-    if ((int)$pdo->query('PRAGMA user_version')->fetchColumn() < 1) {
+    $ver = (int)$pdo->query('PRAGMA user_version')->fetchColumn();
+    if ($ver < 1) {
         migrate($pdo);
+    }
+    if ($ver < 2) {
+        migrate_v2($pdo);
     }
     return $pdo;
 }
@@ -91,6 +95,35 @@ function migrate(PDO $pdo): void
         }
     }
     $pdo->exec('PRAGMA user_version=1');
+}
+
+/** v2: traffic history + security log (only creates new tables, safe on existing databases) */
+function migrate_v2(PDO $pdo): void
+{
+    $pdo->exec("
+    CREATE TABLE IF NOT EXISTS traffic_samples(
+        id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, network_id INTEGER NOT NULL,
+        clients INTEGER NOT NULL DEFAULT 0, guests INTEGER NOT NULL DEFAULT 0, aps INTEGER NOT NULL DEFAULT 0,
+        rx INTEGER NOT NULL DEFAULT 0, tx INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS idx_traffic_net_ts ON traffic_samples(network_id, ts);
+    CREATE TABLE IF NOT EXISTS client_usage(
+        day TEXT NOT NULL, network_id INTEGER NOT NULL, mac TEXT NOT NULL, name TEXT, ssid TEXT,
+        rx INTEGER NOT NULL DEFAULT 0, tx INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY(day, network_id, mac)
+    );
+    CREATE TABLE IF NOT EXISTS client_last(
+        network_id INTEGER NOT NULL, mac TEXT NOT NULL, rx INTEGER NOT NULL, tx INTEGER NOT NULL, ts INTEGER NOT NULL,
+        PRIMARY KEY(network_id, mac)
+    );
+    CREATE TABLE IF NOT EXISTS security_events(
+        id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, type TEXT NOT NULL,
+        mac TEXT, ip TEXT, network_id INTEGER, detail TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_sec_ts ON security_events(ts);
+    CREATE INDEX IF NOT EXISTS idx_sec_type ON security_events(type, ts);
+    ");
+    $pdo->exec('PRAGMA user_version=2');
 }
 
 function q(string $sql, array $p = []): PDOStatement
@@ -154,6 +187,7 @@ function setting_schema(): array
         'cooldown_minutes'        => [30, 'int', [0, 525600]],
         'max_attempts'            => [5, 'int', [0, 100]],
         'lockout_minutes'         => [5, 'int', [1, 1440]],
+        'traffic_swap_direction'  => [0, 'bool', 0],
     ];
 }
 
@@ -269,6 +303,18 @@ function gen_code(): string
 }
 function client_ip(): string
 {
+    // Behind a reverse proxy / tunnel every request comes from the proxy's IP. Set PORTAL_TRUST_PROXY=1 to use
+    // the forwarded header instead (only do this when the proxy is the only way to reach the server).
+    if (getenv('PORTAL_TRUST_PROXY')) {
+        foreach (['HTTP_CF_CONNECTING_IP', 'HTTP_X_FORWARDED_FOR'] as $h) {
+            if (!empty($_SERVER[$h])) {
+                $ip = trim(explode(',', (string)$_SERVER[$h])[0]);
+                if (filter_var($ip, FILTER_VALIDATE_IP)) {
+                    return $ip;
+                }
+            }
+        }
+    }
     return (string)($_SERVER['REMOTE_ADDR'] ?? '');
 }
 
@@ -292,6 +338,12 @@ function log_error(string $msg): void
         @rename($f, $f . '.1');
     }
     @file_put_contents($f, date('c') . "\t" . $msg . "\n", FILE_APPEND | LOCK_EX);
+}
+
+function log_security(string $type, ?string $mac = null, ?int $networkId = null, string $detail = '', ?string $ip = null): void
+{
+    q('INSERT INTO security_events(ts,type,mac,ip,network_id,detail) VALUES(?,?,?,?,?,?)',
+        [time(), $type, $mac, $ip ?? client_ip(), $networkId, mb_substr($detail, 0, 200)]);
 }
 
 function log_activity(?int $networkId, ?string $mac, string $action, string $detail = ''): void
@@ -556,4 +608,95 @@ function admin_logged_in(): bool
 {
     admin_session_start();
     return !empty($_SESSION['admin_id']);
+}
+
+
+/* ====================================================================== traffic history */
+
+function traffic_due(int $networkId, int $interval = 300): bool
+{
+    $last = (int)val('SELECT MAX(ts) FROM traffic_samples WHERE network_id=?', [$networkId]);
+    return time() - $last >= $interval - 30;
+}
+
+/**
+ * Store one traffic sample for a network and add per-device usage to today's totals.
+ * UniFi's tx/rx byte counters are cumulative per association, so we store the difference to the previous reading.
+ */
+function collect_traffic(array $net, array $clients, int $aps): array
+{
+    $now = time();
+    $prev = (int)val('SELECT MAX(ts) FROM traffic_samples WHERE network_id=?', [$net['id']]);
+    $day = date('Y-m-d', $now);
+    $rxSum = $txSum = $cl = $gu = 0;
+    $pdo = db();
+    $pdo->exec('BEGIN IMMEDIATE');
+    try {
+        $getLast = $pdo->prepare('SELECT rx,tx FROM client_last WHERE network_id=? AND mac=?');
+        $setLast = $pdo->prepare('INSERT INTO client_last(network_id,mac,rx,tx,ts) VALUES(?,?,?,?,?)
+            ON CONFLICT(network_id,mac) DO UPDATE SET rx=excluded.rx, tx=excluded.tx, ts=excluded.ts');
+        $use = $pdo->prepare('INSERT INTO client_usage(day,network_id,mac,name,ssid,rx,tx) VALUES(?,?,?,?,?,?,?)
+            ON CONFLICT(day,network_id,mac) DO UPDATE SET rx=rx+excluded.rx, tx=tx+excluded.tx,
+              name=COALESCE(excluded.name,name), ssid=COALESCE(excluded.ssid,ssid)');
+        foreach ($clients as $c) {
+            if (!empty($c['is_wired'])) continue;
+            $mac = normalize_mac((string)($c['mac'] ?? ''));
+            if (!$mac) continue;
+            $cl++;
+            if (!empty($c['is_guest'])) $gu++;
+            $rx = (int)($c['rx_bytes'] ?? 0);
+            $tx = (int)($c['tx_bytes'] ?? 0);
+            $getLast->execute([$net['id'], $mac]);
+            $l = $getLast->fetch();
+            if ($l) {
+                $drx = $rx >= (int)$l['rx'] ? $rx - (int)$l['rx'] : $rx; // counter went down = new association
+                $dtx = $tx >= (int)$l['tx'] ? $tx - (int)$l['tx'] : $tx;
+            } else {
+                // First time we see this device: count its bytes only if it associated after our previous sample.
+                $fresh = $prev > 0 && (int)($c['uptime'] ?? PHP_INT_MAX) <= ($now - $prev) + 30;
+                $drx = $fresh ? $rx : 0;
+                $dtx = $fresh ? $tx : 0;
+            }
+            $setLast->execute([$net['id'], $mac, $rx, $tx, $now]);
+            if ($drx || $dtx) {
+                $use->execute([$day, $net['id'], $mac, $c['name'] ?? $c['hostname'] ?? null, $c['essid'] ?? null, $drx, $dtx]);
+            }
+            $rxSum += $drx;
+            $txSum += $dtx;
+        }
+        $pdo->prepare('INSERT INTO traffic_samples(ts,network_id,clients,guests,aps,rx,tx) VALUES(?,?,?,?,?,?,?)')
+            ->execute([$now, $net['id'], $cl, $gu, $aps, $rxSum, $txSum]);
+        $pdo->prepare('DELETE FROM client_last WHERE network_id=? AND ts<?')->execute([$net['id'], $now - 3 * 86400]);
+        $pdo->exec('COMMIT');
+    } catch (Throwable $e) {
+        try { $pdo->exec('ROLLBACK'); } catch (Throwable) {}
+        throw $e;
+    }
+    return ['clients' => $cl, 'guests' => $gu, 'aps' => $aps, 'rx' => $rxSum, 'tx' => $txSum];
+}
+
+/** Collect for every enabled network (only the ones that are due unless $force). */
+function run_traffic_collection(bool $force = false): array
+{
+    $out = [];
+    foreach (networks(true) as $net) {
+        if (!$force && !traffic_due((int)$net['id'])) continue;
+        try {
+            $u = unifi_for($net);
+            $clients = $u->clients();
+            try { $aps = count($u->accessPoints()); } catch (Throwable) { $aps = 0; }
+            $out[$net['name']] = collect_traffic($net, $clients, $aps);
+        } catch (Throwable $e) {
+            log_error("traffic {$net['name']}: " . $e->getMessage());
+            $out[$net['name']] = ['error' => $e->getMessage()];
+        }
+    }
+    return $out;
+}
+
+function purge_old_history(): void
+{
+    q('DELETE FROM traffic_samples WHERE ts<?', [time() - 90 * 86400]);
+    q('DELETE FROM client_usage WHERE day<?', [date('Y-m-d', time() - 365 * 86400)]);
+    q('DELETE FROM security_events WHERE ts<?', [time() - 180 * 86400]);
 }

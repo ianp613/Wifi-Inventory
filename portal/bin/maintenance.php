@@ -7,6 +7,7 @@ require __DIR__ . '/../app/lib.php';
 $n = expire_sessions();
 q('DELETE FROM attempts WHERE ts<?', [time() - 86400]);
 q('DELETE FROM activity WHERE ts<?', [time() - 90 * 86400]);
+purge_old_history();
 
 // Backstop: make sure controllers don't keep guests authorized whose voucher time is over.
 foreach (networks(true) as $net) {
@@ -28,4 +29,5 @@ foreach (networks(true) as $net) {
         fwrite(STDERR, "[{$net['name']}] " . $e->getMessage() . "\n");
     }
 }
-echo date('c') . " expired=$n\n";
+$t = run_traffic_collection(false);
+echo date('c') . " expired=$n traffic_networks=" . count($t) . "\n";

@@ -37,17 +37,23 @@ try {
     }
 
     if ($state['state'] === 'cooldown') {
+        log_security('cooldown_blocked', $mac, (int)$net['id'], 'Tried to redeem during cooldown');
         json_out(fail('Please wait before using another voucher.', 'cooldown') + ['state' => 'cooldown', 'remaining' => $state['remaining']], 429);
     }
 
     $keys = attempt_keys($mac);
     if ($left = lockout_remaining($keys)) {
+        if (!(int)val("SELECT COUNT(*) FROM security_events WHERE type='locked' AND mac=? AND ts>?", [$mac, time() - 60])) {
+            log_security('locked', $mac, (int)$net['id'], 'Blocked for ' . fmt_duration($left));
+        }
         json_out(fail('Too many wrong attempts. Try again in ' . fmt_duration($left) . '.', 'locked') + ['lock' => $left], 429);
     }
 
     $res = redeem_voucher($net, $ctx, (string)($in['code'] ?? ''));
     if (!$res['ok']) {
         record_attempt($keys, false);
+        $raw = normalize_code((string)($in['code'] ?? ''));
+        log_security('wrong_code', $mac, (int)$net['id'], ($raw === '' ? '(empty)' : substr($raw, 0, 2) . str_repeat('*', max(0, strlen($raw) - 2))) . ': ' . $res['error']);
         log_activity((int)$net['id'], $mac, 'voucher_rejected', substr(normalize_code((string)($in['code'] ?? '')), 0, 16) . ': ' . $res['error']);
         json_out($res);
     }

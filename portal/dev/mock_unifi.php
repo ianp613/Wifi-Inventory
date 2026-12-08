@@ -19,9 +19,9 @@ if (preg_match('#/s/([^/]+)/cmd/stamgr#', $path)) {
     file_put_contents($f, json_encode($st)); $ok(); exit;
 }
 if (preg_match('#/stat/sta#', $path)) {
-    $c = [];
+    $c = []; $bytes = is_file('/tmp/mock_bytes.json') ? json_decode(file_get_contents('/tmp/mock_bytes.json'), true) : [];
     foreach ([['aa:bb:cc:00:00:01', 'OPPO-A54', 'DDC Free Wifi', 95, true], ['aa:bb:cc:00:00:02', 'iPhone', 'ITAdmin', 70, false]] as [$m, $n, $s, $sat, $g]) {
-        $c[] = ['mac' => $m, 'name' => $n, 'essid' => $s, 'satisfaction' => $sat, 'ip' => '192.168.32.' . hexdec(substr($m, -2)), 'uptime' => 3600, 'is_guest' => $g, 'authorized' => isset($st['auth'][$m]), 'is_wired' => false];
+        $c[] = ['mac' => $m, 'name' => $n, 'essid' => $s, 'satisfaction' => $sat, 'ip' => '192.168.32.' . hexdec(substr($m, -2)), 'uptime' => 3600, 'is_guest' => $g, 'authorized' => isset($st['auth'][$m]), 'is_wired' => false, 'tx_bytes' => (int)(($bytes[$m] ?? 0) * 2), 'rx_bytes' => (int)($bytes[$m] ?? 0)];
     }
     $ok($c); exit;
 }

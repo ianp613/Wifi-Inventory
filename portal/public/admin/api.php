@@ -18,15 +18,21 @@ if ($method === 'POST') {
 try {
     /* ---------- public actions ---------- */
     if ($action === 'login') {
+        $ip = client_ip();
+        if ((int)val("SELECT COUNT(*) FROM security_events WHERE type='admin_login_fail' AND ip=? AND ts>?", [$ip, time() - 900]) >= 10) {
+            json_out(['error' => 'Too many failed sign-ins. Try again in 15 minutes.'], 429);
+        }
         $u = one('SELECT * FROM admins WHERE username=?', [trim((string)($in['username'] ?? ''))]);
         if (!$u || !password_verify((string)($in['password'] ?? ''), $u['password_hash'])) {
             usleep(800000);
+            log_security('admin_login_fail', null, null, 'user=' . mb_substr(trim((string)($in['username'] ?? '')), 0, 40) . ' | ' . mb_substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 100));
             json_out(['error' => 'Wrong username or password'], 401);
         }
         session_regenerate_id(true);
         $_SESSION['admin_id'] = (int)$u['id'];
         $_SESSION['admin_user'] = $u['username'];
         $_SESSION['csrf'] = bin2hex(random_bytes(16));
+        log_security('admin_login_ok', null, null, 'user=' . $u['username'] . ' | ' . mb_substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 100));
         json_out(['ok' => true]);
     }
     if (!admin_logged_in()) {
@@ -60,7 +66,100 @@ try {
             if ($newUser === '') $newUser = $u['username'];
             q('UPDATE admins SET password_hash=?, username=? WHERE id=?', [password_hash($new, PASSWORD_DEFAULT), $newUser, $u['id']]);
             $_SESSION['admin_user'] = $newUser;
+            log_security('password_changed', null, null, 'user=' . $newUser);
             json_out(['ok' => true]);
+
+        /* ================= security ================= */
+        case 'security_summary':
+            $rng = ['24h' => 86400, '7d' => 7 * 86400, '30d' => 30 * 86400][(string)($_GET['range'] ?? '24h')] ?? 86400;
+            $since = time() - $rng;
+            $counts = ['wrong_code' => 0, 'locked' => 0, 'cooldown_blocked' => 0, 'admin_login_fail' => 0];
+            foreach (all('SELECT type, COUNT(*) c FROM security_events WHERE ts>? GROUP BY type', [$since]) as $r) {
+                if (isset($counts[$r['type']])) $counts[$r['type']] = (int)$r['c'];
+            }
+            $topMac = all("SELECT mac, COUNT(*) c, MAX(ts) last FROM security_events WHERE type IN('wrong_code','locked') AND ts>? AND mac IS NOT NULL
+                GROUP BY mac ORDER BY c DESC LIMIT 10", [$since]);
+            $topIp = all("SELECT ip, COUNT(*) c, MAX(ts) last FROM security_events WHERE type IN('wrong_code','locked') AND ts>? AND ip!=''
+                GROUP BY ip ORDER BY c DESC LIMIT 10", [$since]);
+            $locked = [];
+            foreach (all('SELECT DISTINCT k FROM attempts WHERE ok=0') as $a) {
+                $left = lockout_remaining([$a['k']]);
+                if ($left > 0) $locked[] = ['key' => $a['k'], 'remaining' => $left];
+            }
+            $cool = all("SELECT mac, COUNT(*) c, MAX(ts) last FROM security_events WHERE type='cooldown_blocked' AND ts>? AND mac IS NOT NULL
+                GROUP BY mac HAVING c>=3 ORDER BY c DESC LIMIT 10", [$since]);
+            $multi = all("SELECT name, COUNT(DISTINCT mac) macs, MAX(ts) last FROM (
+                    SELECT mac, name, MAX(day) ts FROM client_usage WHERE day>=? AND name IS NOT NULL AND name!='' GROUP BY mac, name
+                ) GROUP BY name HAVING macs>=3 ORDER BY macs DESC LIMIT 10", [date('Y-m-d', $since)]);
+            $logins = all("SELECT ts,type,ip,detail FROM security_events WHERE type IN('admin_login_ok','admin_login_fail','password_changed')
+                ORDER BY id DESC LIMIT 50");
+            json_out(compact('counts', 'topMac', 'topIp', 'locked', 'cool', 'multi', 'logins'));
+
+        case 'security_events':
+            $type = (string)($_GET['type'] ?? '');
+            $per = max(5, min(100, (int)($_GET['per'] ?? 25)));
+            $page = max(1, (int)($_GET['page'] ?? 1));
+            $w = $type !== '' ? 'WHERE type=?' : '';
+            $p = $type !== '' ? [$type] : [];
+            $total = (int)val("SELECT COUNT(*) FROM security_events $w", $p);
+            $r = all("SELECT e.*, n.name network FROM security_events e LEFT JOIN networks n ON n.id=e.network_id $w
+                ORDER BY e.id DESC LIMIT $per OFFSET " . (($page - 1) * $per), $p);
+            json_out(['rows' => $r, 'total' => $total, 'page' => $page, 'pages' => max(1, (int)ceil($total / $per))]);
+
+        case 'security_unlock':
+            $k = (string)($in['key'] ?? '');
+            q('DELETE FROM attempts WHERE k=?', [$k]);
+            log_activity(null, null, 'unlock', 'Unlocked ' . $k);
+            json_out(['ok' => true]);
+
+        /* ================= traffic ================= */
+        case 'traffic_collect':
+            json_out(['ok' => true, 'result' => run_traffic_collection(true)]);
+
+        case 'traffic_history':
+            $nid = (int)($_GET['network_id'] ?? 0);
+            $rngName = in_array($_GET['range'] ?? '', ['today', '7d', '30d'], true) ? $_GET['range'] : 'today';
+            $now = time();
+            $since = $rngName === 'today' ? strtotime('today') : $now - ($rngName === '7d' ? 7 : 30) * 86400;
+            $step = $rngName === 'today' ? 1800 : ($rngName === '7d' ? 21600 : 86400);
+            $swap = (int)settings()['traffic_swap_direction'] === 1;
+            $w = 'ts>=?' . ($nid ? ' AND network_id=?' : '');
+            $p = $nid ? [$since, $nid] : [$since];
+            $first = (int)(floor($since / $step) * $step);
+            $pts = [];
+            for ($t = $first; $t <= $now; $t += $step) $pts[$t] = ['t' => $t, 'down' => 0, 'up' => 0, 'clients' => 0, 'guests' => 0];
+            foreach (all("SELECT ts, network_id, clients, guests, rx, tx FROM traffic_samples WHERE $w ORDER BY ts", $p) as $r) {
+                $b = (int)(floor($r['ts'] / $step) * $step);
+                if (!isset($pts[$b])) continue;
+                $pts[$b]['down'] += (int)($swap ? $r['rx'] : $r['tx']);
+                $pts[$b]['up'] += (int)($swap ? $r['tx'] : $r['rx']);
+                $pts[$b]['_c'][$r['network_id']][$r['ts']] = [(int)$r['clients'], (int)$r['guests']];
+            }
+            $totDown = $totUp = $peak = 0;
+            foreach ($pts as &$pt) {
+                $c = $g = 0;
+                foreach ($pt['_c'] ?? [] as $byTs) {   // peak per network within the bucket, summed over networks
+                    $c += max(array_column($byTs, 0));
+                    $g += max(array_column($byTs, 1));
+                }
+                $pt['clients'] = $c; $pt['guests'] = $g; unset($pt['_c']);
+                $totDown += $pt['down']; $totUp += $pt['up']; $peak = max($peak, $c);
+            }
+            unset($pt);
+            $dayFrom = date('Y-m-d', $since);
+            $wu = 'day>=?' . ($nid ? ' AND network_id=?' : '');
+            $pu = $nid ? [$dayFrom, $nid] : [$dayFrom];
+            $perNet = all("SELECT n.id, n.name, SUM(u.rx) rx, SUM(u.tx) tx, COUNT(DISTINCT u.mac) devices
+                FROM client_usage u JOIN networks n ON n.id=u.network_id WHERE u.$wu GROUP BY n.id ORDER BY (SUM(u.rx)+SUM(u.tx)) DESC", $pu);
+            $top = all("SELECT u.mac, MAX(u.name) name, MAX(u.ssid) ssid, n.name network, SUM(u.rx) rx, SUM(u.tx) tx
+                FROM client_usage u JOIN networks n ON n.id=u.network_id WHERE u.$wu GROUP BY u.network_id, u.mac
+                ORDER BY (SUM(u.rx)+SUM(u.tx)) DESC LIMIT 15", $pu);
+            foreach ($perNet as &$r) { [$r['down'], $r['up']] = $swap ? [(int)$r['rx'], (int)$r['tx']] : [(int)$r['tx'], (int)$r['rx']]; unset($r['rx'], $r['tx']); }
+            foreach ($top as &$r) { [$r['down'], $r['up']] = $swap ? [(int)$r['rx'], (int)$r['tx']] : [(int)$r['tx'], (int)$r['rx']]; unset($r['rx'], $r['tx']); }
+            unset($r);
+            $lastSample = (int)val('SELECT MAX(ts) FROM traffic_samples' . ($nid ? ' WHERE network_id=?' : ''), $nid ? [$nid] : []);
+            json_out(['points' => array_values($pts), 'step' => $step, 'totals' => ['down' => $totDown, 'up' => $totUp, 'peak_clients' => $peak],
+                'per_network' => $perNet, 'top_users' => $top, 'last_sample' => $lastSample]);
 
         /* ================= dashboard ================= */
         case 'dashboard':

@@ -627,11 +627,13 @@ async function pageUserSettings(view) {
     <div class="sect"><h3>Voucher guessing protection</h3>
     <div class="row"><div><label>Wrong codes allowed</label><input id="ma" type="number" min="0" max="100" value="${S.max_attempts}"><div class="hint">0 = no limit</div></div>
       <div><label>Then lock out for (minutes)</label><input id="lm" type="number" min="1" max="1440" value="${S.lockout_minutes}"></div></div></div>
+    <div class="sect"><h3>Traffic</h3><label class="check"><input type="checkbox" id="sw" ${S.traffic_swap_direction ? 'checked' : ''}> Swap download / upload</label>
+      <div class="hint">UniFi counts bytes from the access point's point of view. If download and upload look reversed on the Traffic page, tick this.</div></div>
     <div class="sect"><button class="btn primary" type="submit">Save</button></div></form>`;
   $('#uf').onsubmit = async e => {
     e.preventDefault();
     try {
-      await api('settings_save', { body: { values: { cooldown_minutes: Math.round($('#cdv').value * $('#cdu').value), max_attempts: $('#ma').value, lockout_minutes: $('#lm').value } } });
+      await api('settings_save', { body: { values: { cooldown_minutes: Math.round($('#cdv').value * $('#cdu').value), max_attempts: $('#ma').value, lockout_minutes: $('#lm').value, traffic_swap_direction: $('#sw').checked ? 1 : 0 } } });
       toast('User settings saved', 'ok');
     } catch (err) { fail(err); }
   };
@@ -695,8 +697,109 @@ async function pageAccount(view) {
   };
 }
 
+/* ================================================================== traffic */
+function fmtBytes(b) {
+  b = +b || 0;
+  const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0;
+  while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
+  return (i === 0 || b >= 100 ? Math.round(b) : b.toFixed(b >= 10 ? 1 : 2)) + ' ' + u[i];
+}
+function svgChart(points, series, { fmt = String, step = 1800 } = {}) {
+  const W = 760, H = 220, L = 54, R = 10, T = 12, B = 26;
+  const max = Math.max(1, ...points.flatMap(p => series.map(s => p[s.key])));
+  const n = points.length, bw = (W - L - R) / Math.max(1, n);
+  const y = v => T + (H - T - B) * (1 - v / max);
+  const grid = [0, .25, .5, .75, 1].map(f => `<line x1="${L}" x2="${W - R}" y1="${y(max * f)}" y2="${y(max * f)}" stroke="#e5e7eb"/><text x="${L - 6}" y="${y(max * f) + 4}" text-anchor="end" font-size="10" fill="#6b7280">${esc(fmt(max * f))}</text>`).join('');
+  const every = Math.max(1, Math.ceil(n / 8));
+  const lab = points.map((p, i) => i % every ? '' : `<text x="${L + bw * i + bw / 2}" y="${H - 8}" text-anchor="middle" font-size="10" fill="#6b7280">${esc(new Date(p.t * 1000).toLocaleString([], step >= 86400 ? { month: 'short', day: 'numeric' } : step >= 21600 ? { weekday: 'short', hour: 'numeric' } : { hour: 'numeric', minute: '2-digit' }))}</text>`).join('');
+  const sw = bw / series.length * .8;
+  const bars = points.map((p, i) => series.map((s, k) => {
+    const v = p[s.key], h = (H - T - B) * v / max;
+    return `<rect x="${L + bw * i + bw * .1 + k * sw}" y="${H - B - h}" width="${Math.max(1, sw - 1)}" height="${h}" fill="${s.color}" rx="1"><title>${esc(new Date(p.t * 1000).toLocaleString())} — ${esc(s.label)}: ${esc(fmt(v))}</title></rect>`;
+  }).join('')).join('');
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto" role="img">${grid}${bars}${lab}</svg>
+    <div class="muted" style="font-size:.8rem;margin-top:4px">${series.map(s => `<span style="display:inline-block;width:10px;height:10px;background:${s.color};border-radius:2px;margin-right:4px"></span>${esc(s.label)}`).join(' &nbsp; ')}</div>`;
+}
+async function pageTraffic(view) {
+  const { networks } = await api('networks');
+  let net = 0, rng = 'today';
+  view.innerHTML = `<h1>Traffic</h1><p class="sub">Wi-Fi data usage and connected devices, saved every 5 minutes.</p>
+  <div class="card" style="margin-bottom:16px"><div class="actions">
+    <select id="t-net"><option value="0">All networks</option>${networks.map(n => `<option value="${n.id}">${esc(n.name)}</option>`).join('')}</select>
+    <span class="tabs" style="margin:0">${[['today', 'Today'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days']].map(([v, l]) => `<button class="btn sm ${v === rng ? 'primary' : ''}" data-r="${v}">${l}</button>`).join('')}</span>
+    <button class="btn sm" id="t-now">Collect now</button></div></div><div id="t-body"><p class="muted">Loading…</p></div>`;
+  const load = async () => {
+    const d = await api('traffic_history', { params: { network_id: net, range: rng } });
+    const stale = !d.last_sample || Date.now() / 1000 - d.last_sample > 900;
+    $('#t-body').innerHTML = `
+      ${stale ? `<div class="alert warn" style="margin-bottom:16px">${d.last_sample ? 'No traffic sample for over 15 minutes (last: ' + fmtDate(d.last_sample) + ').' : 'No traffic has been collected yet.'} Samples are taken by <span class="mono">bin/maintenance.php</span> — schedule it every minute (see README), or press “Collect now”.</div>` : ''}
+      <div class="grid stats">
+        <div class="stat"><div class="n">${fmtBytes(d.totals.down)}</div><div class="l">Downloaded</div></div>
+        <div class="stat"><div class="n">${fmtBytes(d.totals.up)}</div><div class="l">Uploaded</div></div>
+        <div class="stat"><div class="n">${fmtBytes(d.totals.down + d.totals.up)}</div><div class="l">Total</div></div>
+        <div class="stat"><div class="n">${d.totals.peak_clients}</div><div class="l">Peak devices online</div></div></div>
+      <div class="card" style="margin-bottom:16px"><h2>Data usage</h2>${svgChart(d.points, [{ key: 'down', label: 'Download', color: '#0d6efd' }, { key: 'up', label: 'Upload', color: '#f59e0b' }], { fmt: fmtBytes, step: d.step })}</div>
+      <div class="card" style="margin-bottom:16px"><h2>Devices online</h2>${svgChart(d.points, [{ key: 'clients', label: 'All devices', color: '#6366f1' }, { key: 'guests', label: 'Guests', color: '#10b981' }], { fmt: v => Math.round(v), step: d.step })}</div>
+      <div class="card" style="margin-bottom:16px"><h2>By network</h2><div class="tablewrap"><table><thead><tr><th>Network</th><th>Devices</th><th>Download</th><th>Upload</th><th>Total</th></tr></thead><tbody>
+        ${d.per_network.map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${r.devices}</td><td>${fmtBytes(r.down)}</td><td>${fmtBytes(r.up)}</td><td>${fmtBytes(r.down + r.up)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No data yet</td></tr>'}</tbody></table></div></div>
+      <div class="card"><h2>Top devices</h2><div class="tablewrap"><table><thead><tr><th>Device</th><th>MAC</th><th>Network</th><th>SSID</th><th>Download</th><th>Upload</th><th>Total</th></tr></thead><tbody>
+        ${d.top_users.map(r => `<tr><td>${esc(r.name || '—')}</td><td class="mono">${esc(r.mac)}</td><td>${esc(r.network)}</td><td>${esc(r.ssid || '—')}</td><td>${fmtBytes(r.down)}</td><td>${fmtBytes(r.up)}</td><td><b>${fmtBytes(r.down + r.up)}</b></td></tr>`).join('') || '<tr><td colspan="7" class="muted">No data yet</td></tr>'}</tbody></table></div></div>`;
+  };
+  const safe = () => load().catch(fail);
+  $('#t-net').onchange = e => { net = +e.target.value; safe(); };
+  $$('[data-r]', view).forEach(b => b.onclick = () => { rng = b.dataset.r; $$('[data-r]', view).forEach(x => x.classList.toggle('primary', x === b)); safe(); });
+  $('#t-now').onclick = async e => {
+    const b = e.currentTarget; b.disabled = true; b.innerHTML = '<span class="spin"></span>Collecting…';
+    try { await api('traffic_collect', { body: {} }); await load(); toast('Traffic collected', 'ok'); } catch (err) { fail(err); }
+    b.disabled = false; b.textContent = 'Collect now';
+  };
+  await safe();
+}
+
+/* ================================================================== security */
+const SEC_LABEL = { wrong_code: 'Wrong code', locked: 'Locked out', cooldown_blocked: 'Cooldown hit', admin_login_ok: 'Admin sign-in', admin_login_fail: 'Admin sign-in failed', password_changed: 'Password changed' };
+const SEC_CLS = { wrong_code: 'amber', locked: 'red', cooldown_blocked: 'amber', admin_login_ok: 'green', admin_login_fail: 'red', password_changed: 'green' };
+async function pageSecurity(view) {
+  let rng = '24h', type = '', page = 1;
+  view.innerHTML = `<h1>Security</h1><p class="sub">Voucher guessing, abuse and admin sign-in activity.</p>
+  <div class="tabs">${[['24h', 'Last 24 hours'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days']].map(([v, l]) => `<button class="btn sm ${v === rng ? 'primary' : ''}" data-r="${v}">${l}</button>`).join('')}</div>
+  <div id="s-sum"><p class="muted">Loading…</p></div>
+  <div class="card" style="margin-top:16px"><div class="cardhead"><h2>Event log</h2>
+    <select id="s-type"><option value="">All events</option>${Object.entries(SEC_LABEL).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></div>
+    <div id="s-ev"></div></div>`;
+  const tbl = (head, rows, empty) => `<div class="tablewrap"><table><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('') || `<tr><td colspan="${head.length}" class="muted">${empty}</td></tr>`}</tbody></table></div>`;
+  const loadSum = async () => {
+    const d = await api('security_summary', { params: { range: rng } });
+    const stat = (n, l, bad) => `<div class="stat"><div class="n" style="${bad && n ? 'color:var(--red)' : ''}">${n}</div><div class="l">${l}</div></div>`;
+    $('#s-sum').innerHTML = `
+      <div class="grid stats">${stat(d.counts.wrong_code, 'Wrong codes entered')}${stat(d.counts.locked, 'Lockouts', 1)}${stat(d.counts.cooldown_blocked, 'Cooldown bypass attempts')}${stat(d.counts.admin_login_fail, 'Failed admin sign-ins', 1)}</div>
+      <div class="card" style="margin-bottom:16px"><h2>Locked out right now</h2>${tbl(['Device / IP', 'Time left', ''], d.locked.map(l => `<tr><td class="mono">${esc(l.key)}</td><td>${fmtDur(l.remaining)}</td><td><button class="btn sm" data-unlock="${esc(l.key)}">Unlock</button></td></tr>`), 'Nobody is locked out')}</div>
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr));margin-bottom:16px">
+        <div class="card"><h2>Top offenders by device</h2>${tbl(['MAC', 'Failures', 'Last'], d.topMac.map(r => `<tr><td class="mono">${esc(r.mac)}</td><td>${r.c}</td><td>${fmtDate(r.last)}</td></tr>`), 'None')}</div>
+        <div class="card"><h2>Top offenders by IP</h2>${tbl(['IP', 'Failures', 'Last'], d.topIp.map(r => `<tr><td class="mono">${esc(r.ip)}</td><td>${r.c}</td><td>${fmtDate(r.last)}</td></tr>`), 'None')}</div></div>
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr));margin-bottom:16px">
+        <div class="card"><h2>Repeatedly hitting cooldown</h2><p class="muted" style="margin-top:-6px">Devices that tried 3+ times to redeem during cooldown.</p>${tbl(['MAC', 'Attempts', 'Last'], d.cool.map(r => `<tr><td class="mono">${esc(r.mac)}</td><td>${r.c}</td><td>${fmtDate(r.last)}</td></tr>`), 'None')}</div>
+        <div class="card"><h2>Same name, several MACs</h2><p class="muted" style="margin-top:-6px">Possible MAC changing to dodge the cooldown (3+ MACs with one device name). Phones with “private MAC” can also cause this.</p>${tbl(['Device name', 'MACs'], d.multi.map(r => `<tr><td>${esc(r.name)}</td><td>${r.macs}</td></tr>`), 'None')}</div></div>
+      <div class="card"><h2>Admin sign-in log</h2>${tbl(['Time', 'Event', 'IP', 'Detail'], d.logins.map(r => `<tr><td>${fmtDate(r.ts)}</td><td>${badge(SEC_LABEL[r.type] || r.type, SEC_CLS[r.type])}</td><td class="mono">${esc(r.ip)}</td><td class="muted">${esc(r.detail)}</td></tr>`), 'No sign-ins recorded yet')}</div>`;
+  };
+  const loadEv = async () => {
+    const d = await api('security_events', { params: { type, page, per: 20 } });
+    $('#s-ev').innerHTML = tbl(['Time', 'Event', 'Network', 'MAC', 'IP', 'Detail'], d.rows.map(r => `<tr><td>${fmtDate(r.ts)}</td><td>${badge(SEC_LABEL[r.type] || r.type, SEC_CLS[r.type])}</td><td>${esc(r.network || '—')}</td><td class="mono">${esc(r.mac || '—')}</td><td class="mono">${esc(r.ip || '—')}</td><td class="muted">${esc(r.detail)}</td></tr>`), 'No events')
+      + `<div class="actions" style="margin-top:10px;justify-content:space-between"><span class="muted">${d.total} event${d.total === 1 ? '' : 's'}</span><span class="actions"><button class="btn sm" data-pg="-1" ${d.page <= 1 ? 'disabled' : ''}>Prev</button><span>${d.page} / ${d.pages}</span><button class="btn sm" data-pg="1" ${d.page >= d.pages ? 'disabled' : ''}>Next</button></span></div>`;
+  };
+  const all = () => Promise.all([loadSum(), loadEv()]).catch(fail);
+  $$('[data-r]', view).forEach(b => b.onclick = () => { rng = b.dataset.r; $$('[data-r]', view).forEach(x => x.classList.toggle('primary', x === b)); loadSum().catch(fail); });
+  $('#s-type').onchange = e => { type = e.target.value; page = 1; loadEv().catch(fail); };
+  view.addEventListener('click', async e => {
+    const u = e.target.closest('[data-unlock]'), g = e.target.closest('[data-pg]');
+    if (g) { page += +g.dataset.pg; loadEv().catch(fail); }
+    if (u) { try { await api('security_unlock', { body: { key: u.dataset.unlock } }); toast('Unlocked', 'ok'); all(); } catch (err) { fail(err); } }
+  });
+  await all();
+}
+
 /* ================================================================== router */
-const pages = { dashboard: pageDashboard, vouchers: pageVouchers, users: pageUsers, captive: pageCaptive, usersettings: pageUserSettings, networks: pageNetworks, account: pageAccount };
+const pages = { dashboard: pageDashboard, vouchers: pageVouchers, users: pageUsers, traffic: pageTraffic, security: pageSecurity, captive: pageCaptive, usersettings: pageUserSettings, networks: pageNetworks, account: pageAccount };
 
 async function route() {
   timers.forEach(clearInterval); timers = [];

@@ -75,3 +75,22 @@ php -S 127.0.0.1:9443 dev/mock_unifi.php
 php -S 127.0.0.1:8080 -t public dev/router.php
 ```
 Environment: `PORTAL_DATA_DIR` (data folder), `PORTAL_TZ` (default Asia/Manila).
+
+## Traffic history and security log
+
+* **Traffic** page: data usage, devices online, per-network totals and top devices. A sample is saved every 5 minutes (kept 90 days; per-device daily totals 1 year).
+* **Security** page: wrong codes, lockouts, devices hitting the cooldown, same-name/several-MAC devices, admin sign-in log (kept 180 days), and an Unlock button.
+* Admin sign-in is blocked for 15 minutes after 10 failed attempts from one IP.
+* If download/upload look reversed, tick *Swap download / upload* in User Settings.
+
+### Scheduler (required for traffic history)
+`bin/maintenance.php` collects traffic and expires sessions. Run it every minute.
+
+Windows (Task Scheduler), adjust the paths:
+
+    schtasks /create /sc minute /mo 1 /tn "WifiPortal" /tr "C:\php\php.exe D:\Systems\Wifi-Inventory\portal\bin\maintenance.php"
+
+Linux cron: `* * * * * php /path/to/portal/bin/maintenance.php`
+
+### Behind a proxy / tunnel
+If the portal is reached through a reverse proxy or tunnel, set the environment variable `PORTAL_TRUST_PROXY=1` so the real client IP is used for lockouts and logs. Without it all guests share the proxy's IP.
