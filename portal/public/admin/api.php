@@ -15,6 +15,12 @@ if ($method === 'POST') {
         : $_POST;
 }
 
+/** Record something an admin did in the event log. */
+function audit(string $type, string $detail, ?int $networkId = null): void
+{
+    log_security($type, null, $networkId, 'by ' . ($_SESSION['admin_user'] ?? '?') . ($detail !== '' ? ': ' . $detail : ''));
+}
+
 try {
     /* ---------- public actions ---------- */
     if ($action === 'login') {
@@ -25,14 +31,14 @@ try {
         $u = one('SELECT * FROM admins WHERE username=?', [trim((string)($in['username'] ?? ''))]);
         if (!$u || !password_verify((string)($in['password'] ?? ''), $u['password_hash'])) {
             usleep(800000);
-            log_security('admin_login_fail', null, null, 'user=' . mb_substr(trim((string)($in['username'] ?? '')), 0, 40) . ' | ' . mb_substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 100));
+            log_security('admin_login_fail', null, null, 'user=' . mb_substr(trim((string)($in['username'] ?? '')), 0, 40) . ' | ' . mb_substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 60));
             json_out(['error' => 'Wrong username or password'], 401);
         }
         session_regenerate_id(true);
         $_SESSION['admin_id'] = (int)$u['id'];
         $_SESSION['admin_user'] = $u['username'];
         $_SESSION['csrf'] = bin2hex(random_bytes(16));
-        log_security('admin_login_ok', null, null, 'user=' . $u['username'] . ' | ' . mb_substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 100));
+        log_security('admin_login_ok', null, null, 'user=' . $u['username']);
         json_out(['ok' => true]);
     }
     if (!admin_logged_in()) {
@@ -47,6 +53,7 @@ try {
 
     switch ($action) {
         case 'logout':
+            audit('admin_logout', '');
             $_SESSION = [];
             session_destroy();
             json_out(['ok' => true]);
@@ -116,20 +123,20 @@ try {
             $multi = all("SELECT name, COUNT(DISTINCT mac) macs, MAX(ts) last FROM (
                     SELECT mac, name, MAX(day) ts FROM client_usage WHERE day>=? AND name IS NOT NULL AND name!='' GROUP BY mac, name
                 ) GROUP BY name HAVING macs>=3 ORDER BY macs DESC LIMIT 10", [date('Y-m-d', $since)]);
-            $logins = all("SELECT ts,type,ip,detail FROM security_events WHERE type IN('admin_login_ok','admin_login_fail','password_changed')
-                ORDER BY id DESC LIMIT 50");
-            json_out(compact('counts', 'topMac', 'topIp', 'locked', 'cool', 'multi', 'logins'));
+            json_out(compact('counts', 'topMac', 'topIp', 'locked', 'cool', 'multi'));
 
         case 'security_events':
             $type = (string)($_GET['type'] ?? '');
             $per = max(5, min(100, (int)($_GET['per'] ?? 25)));
             $page = max(1, (int)($_GET['page'] ?? 1));
-            $w = $type !== '' ? 'WHERE type=?' : '';
-            $p = $type !== '' ? [$type] : [];
-            $total = (int)val("SELECT COUNT(*) FROM security_events $w", $p);
+            $w = "WHERE e.type NOT IN('ap_down','ap_up','controller_down','controller_up')"; // those live on the Sites & APs page
+            $p = [];
+            if ($type !== '') { $w .= ' AND e.type=?'; $p[] = $type; }
+            $total = (int)val("SELECT COUNT(*) FROM security_events e $w", $p);
             $r = all("SELECT e.*, n.name network FROM security_events e LEFT JOIN networks n ON n.id=e.network_id $w
                 ORDER BY e.id DESC LIMIT $per OFFSET " . (($page - 1) * $per), $p);
-            json_out(['rows' => $r, 'total' => $total, 'page' => $page, 'pages' => max(1, (int)ceil($total / $per))]);
+            $types = array_column(all("SELECT DISTINCT type FROM security_events WHERE type NOT IN('ap_down','ap_up','controller_down','controller_up') ORDER BY type"), 'type');
+            json_out(['rows' => $r, 'total' => $total, 'page' => $page, 'pages' => max(1, (int)ceil($total / $per)), 'types' => $types]);
 
         case 'security_unlock':
             $k = (string)($in['key'] ?? '');
@@ -307,6 +314,7 @@ try {
             $ph = implode(',', array_fill(0, count($ids), '?'));
             $n = q("DELETE FROM vouchers WHERE id IN ($ph)", $ids)->rowCount();
             log_activity(null, null, 'vouchers_deleted', "$n voucher(s)");
+            audit('activity_cleared', ($in['range'] ?? '') . ': ' . $n . ' item(s)');
             json_out(['ok' => true, 'deleted' => $n]);
 
         case 'voucher_detail':
@@ -325,6 +333,7 @@ try {
             foreach ($rows as $r) {
                 fputcsv($o, [$r['code_fmt'], $r['name'], $r['type'], $r['duration_minutes'], $r['max_uses'], $r['uses'], $r['status'], $r['network_name'] ?: 'All', date('Y-m-d H:i', (int)$r['created_at'])]);
             }
+            audit('vouchers_exported', count($rows) . ' voucher(s) to CSV');
             exit;
 
         /* ================= users ================= */
@@ -437,12 +446,16 @@ try {
             json_out(['settings' => settings(true), 'schema' => array_map(fn($d) => ['default' => $d[0], 'type' => $d[1], 'arg' => $d[2]], setting_schema())]);
 
         case 'settings_save':
+            $before = settings(true);
             try {
                 save_settings((array)($in['values'] ?? []));
             } catch (InvalidArgumentException $e) {
                 json_out(['error' => $e->getMessage()], 422);
             }
-            json_out(['ok' => true, 'settings' => settings(true)]);
+            $after = settings(true);
+            $changed = array_keys(array_filter($after, fn($v, $k) => ($before[$k] ?? null) !== $v, ARRAY_FILTER_USE_BOTH));
+            if ($changed) audit('settings_saved', 'changed ' . implode(', ', $changed));
+            json_out(['ok' => true, 'settings' => $after]);
 
         case 'upload':
             $kind = ($in['kind'] ?? '') === 'bg' ? 'bg' : 'logo';
@@ -455,6 +468,7 @@ try {
             if (!is_dir(UPLOAD_DIR)) mkdir(UPLOAD_DIR, 0775, true);
             $name = bin2hex(random_bytes(10)) . '.' . $ext;
             if (!move_uploaded_file($f['tmp_name'], UPLOAD_DIR . '/' . $name)) json_out(['error' => 'Could not save the file'], 500);
+            audit('image_uploaded', $kind . ' image');
             json_out(['ok' => true, 'file' => $name, 'url' => '../uploads/' . $name, 'kind' => $kind]);
 
         /* ================= networks ================= */
@@ -481,12 +495,15 @@ try {
                 q('INSERT INTO networks(name,site_id,host,port,username,password,scheme,enabled,created_at) VALUES(?,?,?,?,?,?,?,?,?)',
                     [$f['name'], $f['site_id'], $f['host'], $f['port'], $f['username'], $pw, $f['scheme'], $f['enabled'], time()]);
             }
+            audit($id ? 'network_edited' : 'network_added', $f['name'] . ' (' . $f['site_id'] . ')');
             json_out(['ok' => true]);
 
         case 'network_delete':
             $id = (int)($in['id'] ?? 0);
+            $nm = (string)val('SELECT name FROM networks WHERE id=?', [$id]);
             q('DELETE FROM networks WHERE id=?', [$id]);
             q('UPDATE vouchers SET network_id=NULL WHERE network_id=?', [$id]);
+            audit('network_deleted', $nm);
             json_out(['ok' => true]);
 
         case 'activity':

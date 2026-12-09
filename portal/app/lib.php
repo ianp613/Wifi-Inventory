@@ -364,6 +364,11 @@ function log_security(string $type, ?string $mac = null, ?int $networkId = null,
 function log_activity(?int $networkId, ?string $mac, string $action, string $detail = ''): void
 {
     q('INSERT INTO activity(ts,network_id,mac,action,detail) VALUES(?,?,?,?,?)', [time(), $networkId, $mac, $action, $detail]);
+    // Keep a permanent copy for the Security event log (the dashboard activity list can be cleared).
+    if ($action !== 'voucher_rejected') { // wrong codes are already logged as security events
+        $who = isset($_SESSION['admin_user']) ? 'by ' . $_SESSION['admin_user'] . ': ' : '';
+        log_security($action, $mac, $networkId, $who . $detail);
+    }
 }
 
 /* ====================================================================== networks */

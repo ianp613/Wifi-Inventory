@@ -817,15 +817,27 @@ async function pageTraffic(view) {
 }
 
 /* ================================================================== security */
-const SEC_LABEL = { wrong_code: 'Wrong code', locked: 'Locked out', cooldown_blocked: 'Cooldown hit', admin_login_ok: 'Admin sign-in', admin_login_fail: 'Admin sign-in failed', password_changed: 'Password changed', ap_down: 'AP down', ap_up: 'AP back up', controller_down: 'Controller unreachable', controller_up: 'Controller reachable' };
-const SEC_CLS = { wrong_code: 'amber', locked: 'red', cooldown_blocked: 'amber', admin_login_ok: 'green', admin_login_fail: 'red', password_changed: 'green', ap_down: 'red', ap_up: 'green', controller_down: 'red', controller_up: 'green' };
+const SEC_LABEL = {
+  wrong_code: 'Wrong code', locked: 'Locked out', cooldown_blocked: 'Cooldown hit',
+  admin_login_ok: 'Admin sign-in', admin_login_fail: 'Admin sign-in failed', admin_logout: 'Admin sign-out', password_changed: 'Password changed',
+  vouchers_created: 'Vouchers created', vouchers_deleted: 'Vouchers deleted', vouchers_exported: 'Vouchers exported',
+  voucher_redeemed: 'Voucher redeemed', reconnect: 'Guest resumed', authorize_failed: 'Authorize failed',
+  unauthorized: 'Unauthorized', reconnected: 'Reconnected', cooldown_reset: 'Cooldown reset', unlock: 'Unlocked',
+  settings_saved: 'Settings saved', image_uploaded: 'Image uploaded',
+  network_added: 'Network added', network_edited: 'Network edited', network_deleted: 'Network deleted', activity_cleared: 'Activity cleared'
+};
+const secLabel = t => SEC_LABEL[t] || t.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
+const SEC_CLS = {
+  wrong_code: 'amber', locked: 'red', cooldown_blocked: 'amber', admin_login_fail: 'red', authorize_failed: 'red', network_deleted: 'red', vouchers_deleted: 'red', activity_cleared: 'red', unauthorized: 'amber',
+  admin_login_ok: 'green', password_changed: 'green', voucher_redeemed: 'green', vouchers_created: 'green', network_added: 'green', reconnected: 'green', reconnect: 'green', settings_saved: 'blue', network_edited: 'blue', image_uploaded: 'blue'
+};
 async function pageSecurity(view) {
   let rng = '24h', type = '', page = 1;
   view.innerHTML = `<h1>Security</h1><p class="sub">Voucher guessing, abuse and admin sign-in activity.</p>
   <div class="tabs">${[['24h', 'Last 24 hours'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days']].map(([v, l]) => `<button class="btn sm ${v === rng ? 'primary' : ''}" data-r="${v}">${l}</button>`).join('')}</div>
   <div id="s-sum"><p class="muted">Loading…</p></div>
   <div class="card" style="margin-top:16px"><div class="cardhead"><h2>Event log</h2>
-    <select id="s-type"><option value="">All events</option>${Object.entries(SEC_LABEL).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></div>
+    <select id="s-type"><option value="">All events</option></select></div>
     <div id="s-ev"></div></div>`;
   const tbl = (head, rows, empty) => `<div class="tablewrap"><table><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('') || `<tr><td colspan="${head.length}" class="muted">${empty}</td></tr>`}</tbody></table></div>`;
   const loadSum = async () => {
@@ -839,12 +851,14 @@ async function pageSecurity(view) {
         <div class="card"><h2>Top offenders by IP</h2>${tbl(['IP', 'Failures', 'Last'], d.topIp.map(r => `<tr><td class="mono">${esc(r.ip)}</td><td>${r.c}</td><td>${fmtDate(r.last)}</td></tr>`), 'None')}</div></div>
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr));margin-bottom:16px">
         <div class="card"><h2>Repeatedly hitting cooldown</h2><p class="muted" style="margin-top:-6px">Devices that tried 3+ times to redeem during cooldown.</p>${tbl(['MAC', 'Attempts', 'Last'], d.cool.map(r => `<tr><td class="mono">${esc(r.mac)}</td><td>${r.c}</td><td>${fmtDate(r.last)}</td></tr>`), 'None')}</div>
-        <div class="card"><h2>Same name, several MACs</h2><p class="muted" style="margin-top:-6px">Possible MAC changing to dodge the cooldown (3+ MACs with one device name). Phones with “private MAC” can also cause this.</p>${tbl(['Device name', 'MACs'], d.multi.map(r => `<tr><td>${esc(r.name)}</td><td>${r.macs}</td></tr>`), 'None')}</div></div>
-      <div class="card"><h2>Admin sign-in log</h2>${tbl(['Time', 'Event', 'IP', 'Detail'], d.logins.map(r => `<tr><td>${fmtDate(r.ts)}</td><td>${badge(SEC_LABEL[r.type] || r.type, SEC_CLS[r.type])}</td><td class="mono">${esc(r.ip)}</td><td class="muted">${esc(r.detail)}</td></tr>`), 'No sign-ins recorded yet')}</div>`;
+        <div class="card"><h2>Same name, several MACs</h2><p class="muted" style="margin-top:-6px">Possible MAC changing to dodge the cooldown (3+ MACs with one device name). Phones with “private MAC” can also cause this.</p>${tbl(['Device name', 'MACs'], d.multi.map(r => `<tr><td>${esc(r.name)}</td><td>${r.macs}</td></tr>`), 'None')}</div></div>`;
   };
   const loadEv = async () => {
     const d = await api('security_events', { params: { type, page, per: 20 } });
-    $('#s-ev').innerHTML = tbl(['Time', 'Event', 'Network', 'MAC', 'IP', 'Detail'], d.rows.map(r => `<tr><td>${fmtDate(r.ts)}</td><td>${badge(SEC_LABEL[r.type] || r.type, SEC_CLS[r.type])}</td><td>${esc(r.network || '—')}</td><td class="mono">${esc(r.mac || '—')}</td><td class="mono">${esc(r.ip || '—')}</td><td class="muted">${esc(r.detail)}</td></tr>`), 'No events')
+    const sel = $('#s-type');
+    if (sel && sel.options.length - 1 !== d.types.length) sel.innerHTML = '<option value="">All events</option>' + d.types.map(k => `<option value="${esc(k)}">${esc(secLabel(k))}</option>`).join('');
+    if (sel) sel.value = type;
+    $('#s-ev').innerHTML = tbl(['Time', 'Event', 'Network', 'MAC', 'IP', 'Detail'], d.rows.map(r => `<tr><td>${fmtDate(r.ts)}</td><td>${badge(secLabel(r.type), SEC_CLS[r.type])}</td><td>${esc(r.network || '—')}</td><td class="mono">${esc(r.mac || '—')}</td><td class="mono">${esc(r.ip || '—')}</td><td class="muted">${esc(r.detail)}</td></tr>`), 'No events')
       + `<div class="actions" style="margin-top:10px;justify-content:space-between"><span class="muted">${d.total} event${d.total === 1 ? '' : 's'}</span><span class="actions"><button class="btn sm" data-pg="-1" ${d.page <= 1 ? 'disabled' : ''}>Prev</button><span>${d.page} / ${d.pages}</span><button class="btn sm" data-pg="1" ${d.page >= d.pages ? 'disabled' : ''}>Next</button></span></div>`;
   };
   const all = () => Promise.all([loadSum(), loadEv()]).catch(fail);
