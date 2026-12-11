@@ -6,10 +6,10 @@ final class Auth
     /** Privileges that can see everything under storage_location. */
     private const FULL_ACCESS = ['administrator', 'supervisor'];
 
-    public static function attempt(string $username, string $password): ?array
+    public static function attempt(string $userid, string $password): ?array
     {
-        $st = db()->prepare('SELECT id, first_name, last_name, privilege, username, password FROM `inv_users` WHERE username = ? LIMIT 1');
-        $st->execute([$username]);
+        $st = db()->prepare('SELECT id, first_name, last_name, privilege, userid, password FROM `inv_users` WHERE userid = ? LIMIT 1');
+        $st->execute([$userid]);
         $row = $st->fetch();
         if (!$row || !password_verify($password, $row['password'])) {
             return null;
