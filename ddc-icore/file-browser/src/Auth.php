@@ -8,7 +8,7 @@ final class Auth
 
     public static function attempt(string $username, string $password): ?array
     {
-        $st = db()->prepare('SELECT id, name, privileges, username, password FROM `user` WHERE username = ? LIMIT 1');
+        $st = db()->prepare('SELECT id, first_name, last_name, privileges, username, password FROM `inv_users` WHERE username = ? LIMIT 1');
         $st->execute([$username]);
         $row = $st->fetch();
         if (!$row || !password_verify($password, $row['password'])) {
@@ -58,21 +58,16 @@ final class Auth
             return [$base, 'All files'];
         }
 
-        $group = self::findGroup((int)$user['id']);
-        if ($group === null) {
-            throw new RuntimeException('Your account is not assigned to any group. Please contact an administrator.');
-        }
-
-        $folder = Storage::sanitizeName((string)$group['group_name']);
+        $folder = Storage::sanitizeName((string)$user['last_name'].', '.$user['first_name'].' - FB_ROOT');
         if ($folder === '') {
-            throw new RuntimeException('Your group has an invalid name.');
+            throw new RuntimeException('Your folder has an invalid name.');
         }
 
         $path = $base . '/' . $folder;
         if (!is_dir($path) && !@mkdir($path, 0775, true) && !is_dir($path)) {
-            throw new RuntimeException('Could not create the group folder.');
+            throw new RuntimeException('Could not create the user root folder.');
         }
-        return [$path, $group['group_name']];
+        return [$path, $user['last_name'].', '.$user['first_name'].' - FB_ROOT'];
     }
 
     public static function user(): ?array

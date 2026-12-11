@@ -22,7 +22,7 @@ if (!$user && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 session_regenerate_id(true);
                 $_SESSION['user'] = [
                     'id' => (int)$row['id'],
-                    'name' => $row['name'],
+                    'name' => $row['last_name'].', ',$row['first_name'],
                     'privileges' => $row['privileges'],
                 ];
                 $_SESSION['root'] = $root;
