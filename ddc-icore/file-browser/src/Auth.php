@@ -4,7 +4,7 @@ declare(strict_types=1);
 final class Auth
 {
     /** Privileges that can see everything under storage_location. */
-    private const FULL_ACCESS = ['administrator', 'supervisor'];
+    private const FULL_ACCESS = ['administrator'];
 
     public static function attempt(string $userid, string $password): ?array
     {
