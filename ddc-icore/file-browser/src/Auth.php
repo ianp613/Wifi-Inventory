@@ -17,9 +17,9 @@ final class Auth
         return $row;
     }
 
-    public static function hasFullAccess(string $privileges): bool
+    public static function hasFullAccess(string $privilege): bool
     {
-        return in_array(strtolower(trim($privileges)), self::FULL_ACCESS, true);
+        return in_array(strtolower(trim($privilege)), self::FULL_ACCESS, true);
     }
 
     /**
@@ -54,7 +54,7 @@ final class Auth
             throw new RuntimeException('Storage location does not exist: ' . $base);
         }
 
-        if (self::hasFullAccess((string)$user['privileges'])) {
+        if (self::hasFullAccess((string)$user['privilege'])) {
             return [$base, 'All files'];
         }
 
