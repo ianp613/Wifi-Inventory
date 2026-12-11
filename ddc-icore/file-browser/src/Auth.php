@@ -8,7 +8,7 @@ final class Auth
 
     public static function attempt(string $username, string $password): ?array
     {
-        $st = db()->prepare('SELECT id, first_name, last_name, privileges, username, password FROM `inv_users` WHERE username = ? LIMIT 1');
+        $st = db()->prepare('SELECT id, first_name, last_name, privilege, username, password FROM `inv_users` WHERE username = ? LIMIT 1');
         $st->execute([$username]);
         $row = $st->fetch();
         if (!$row || !password_verify($password, $row['password'])) {
