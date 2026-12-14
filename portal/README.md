@@ -88,7 +88,7 @@ Environment: `PORTAL_DATA_DIR` (data folder), `PORTAL_TZ` (default Asia/Manila).
 
 Windows (Task Scheduler), adjust the paths:
 
-    schtasks /create /sc minute /mo 1 /tn "WifiPortal" /tr "C:\php\php.exe D:\Systems\Wifi-Inventory\portal\bin\maintenance.php"
+    schtasks /create /sc minute /mo 1 /tn "WifiPortal" /tr "C:\xampp\php\php.exe D:\Systems\Wifi-Inventory\portal\bin\maintenance.php"
 
 Linux cron: `* * * * * php /path/to/portal/bin/maintenance.php`
 
