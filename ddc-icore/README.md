@@ -2,7 +2,7 @@
 
 Integrated Control Resource & Equipment System
 
-Two modules: consumables (stock, requests, usage, logs) and users.
+Modules: consumables (stock, requests, usage), equipments (manageable and unmanageable), logs and users.
 Needs PHP 8.1 or newer (with pdo_mysql and mbstring) and MySQL or MariaDB.
 
 ## Install (XAMPP or similar)
@@ -70,3 +70,41 @@ Declining a pending or approved request releases the quantity.
 
 `app/` is blocked from the web by `.htaccess` (Apache). On Nginx, point the web root at `public/`.
 Use HTTPS if the system is reachable from outside your network.
+
+## Equipments
+
+Sidebar: Equipments > Manageable / Unmanageable. Every item has a name, type, location,
+assigned to and remarks. Manageable devices (routers, managed switches, APs) also have
+IP address, MAC, VLAN, management port and protocol, firmware, username and password.
+Unmanageable items (tables, chairs, unmanaged switches) have a quantity instead.
+
+Existing install: import `upgrade_equipment.sql` once (adds the `inv_equipment` table only).
+New install: `schema.sql` already includes it.
+
+Device passwords are encrypted with the key in `app/secret.key`, created on first use.
+Back that file up with the database: if it is lost, the saved passwords cannot be read
+and must be typed in again. Never put it in a public folder (app/ is already blocked).
+Only administrators can see or change logins; every look is logged. Supervisors can add and
+edit equipment; administrators can also delete. Change this in `PERMISSIONS` in `app/config.php`.
+
+## Settings > IP Access Filter (administrator only)
+
+When switched on, an account can sign in only from an authorized IP address, unless the administrator
+has whitelisted that account ("Whitelist"), in which case it can sign in from anywhere.
+A non-whitelisted person who uses the right password from an unauthorized address is refused with a
+warning popup and the attempt is logged. Sign-ins, blocked and failed attempts, and every change to the
+filter appear in Logs (administrator only), with the IP address.
+
+* The filter uses the visitor's PUBLIC IP, the one whatismyipaddress.com shows. Someone on the same network as
+  the server (localhost, 192.168.x.x, 10.x.x.x) shares that network's public IP, so the server looks it up from
+  the internet (services listed in `PUBLIC_IP_SERVICES` in `app/config.php`). The server therefore needs internet
+  access. The result is cached for 10 minutes and refreshed at every sign-in.
+* Add a single public address (203.177.127.150) or a range (203.0.113.0/24). IPv6 works too.
+  Local addresses (127.0.0.1, 192.168.x.x, 10.x.x.x) are refused as rules.
+* The filter is checked on every page, not only at sign-in: removing an address or a whitelist signs the
+  affected people out on their next click.
+* The system refuses a change that would lock the administrator who is making it out.
+* Locked out anyway? `php tools/ip_filter_off.php` switches the filter off.
+* If the server is behind a reverse proxy or load balancer, list its address in `TRUSTED_PROXIES` in `app/config.php`,
+  otherwise every visitor looks like the proxy. Leave it empty on a normal server.
+* Tables are created automatically on first use; `upgrade_ip_filter.sql` does the same by hand.

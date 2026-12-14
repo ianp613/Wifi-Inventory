@@ -3,6 +3,7 @@ require __DIR__ . '/config.php';
 require __DIR__ . '/db_v3.php';
 require __DIR__ . '/repo.php';
 require __DIR__ . '/services.php';
+require __DIR__ . '/ipfilter.php';
 require __DIR__ . '/layout.php';
 
 date_default_timezone_set(APP_TIMEZONE);
@@ -100,10 +101,15 @@ function current_user(): ?array
     $user = null;
     if (!empty($_SESSION['uid'])) {
         $row = db_find('inv_users', (int) $_SESSION['uid']);
-        $idle = empty($_SESSION['remember']) && time() - ($_SESSION['seen'] ?? 0) > IDLE_MINUTES * 60;
+        $idle = time() - ($_SESSION['seen'] ?? 0) > IDLE_MINUTES * 60;
         if (!$idle && $row && $row['is_active'] && hash_equals($_SESSION['pwh'] ?? '', hash('sha256', $row['password']))) {
-            $user = $row;
-            $_SESSION['seen'] = time();
+            if (connection_authorized($row)) {
+                $user = $row;
+                $_SESSION['seen'] = time();
+            } else {   // the filter was switched on, or this address was removed, while signed in
+                unset($_SESSION['uid'], $_SESSION['pwh']);
+                flash('Your connection (' . ip_label() . ') is not authorized to use this system. You have been signed out.', 'blocked');
+            }
         } else {
             unset($_SESSION['uid'], $_SESSION['pwh']);
         }

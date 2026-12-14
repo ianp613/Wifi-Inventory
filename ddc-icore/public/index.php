@@ -25,6 +25,9 @@ foreach ($items as &$i) {
     if ($i['level'] === 'low') $low++;
 }
 unset($i);
+// Most urgent first: out of stock, restock needed, then in stock; each group A-Z.
+$rank = ['out' => 0, 'low' => 1, 'ok' => 2];
+usort($items, fn($a, $b) => [$rank[$a['level']], mb_strtolower($a['name'])] <=> [$rank[$b['level']], mb_strtolower($b['name'])]);
 $labels = ['ok' => 'In stock', 'low' => 'Restock needed', 'out' => 'Out of stock'];
 
 page_start('Consumable stock', 'stock');

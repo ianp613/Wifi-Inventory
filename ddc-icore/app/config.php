@@ -1,11 +1,19 @@
 <?php
 // Database credentials stay in db_v3.php.
-const APP_NAME     = 'DDC ICORE';
+const APP_NAME     = 'Leyte ICORE';
 const APP_SUBTITLE = 'Integrated Control Resource & Equipment System';
-const APP_VERSION  = '1.0';
-const IDLE_MINUTES = 30;   // sign out after this long idle, unless "Remember me" is ticked
+const APP_VERSION  = '2.0';
+const APP_COPYRIGHT  = 'Copyright © 2025 Wifi Team | Paul Ian Dumdum';
+const IDLE_MINUTES = 30;   // sign out after this long idle
 const APP_TIMEZONE = 'Asia/Manila';
 const MIN_PASSWORD = 8;
+// Only if the site sits behind a reverse proxy or load balancer: its address(es), so the real visitor IP can be read
+// from X-Forwarded-For. Leave empty otherwise (a visitor could fake that header).
+const TRUSTED_PROXIES = [];
+// Where the server asks "what is my public IP?" when a visitor connects from inside the network (localhost or a
+// 192.168.x.x / 10.x.x.x address). The answer is the public IP everyone in that network shares, the same one
+// whatismyipaddress.com shows. The first service that answers is used.
+const PUBLIC_IP_SERVICES = ['https://api.ipify.org', 'https://checkip.amazonaws.com', 'https://icanhazip.com'];
 
 const ROLES = [
     'administrator' => 'Administrator',
@@ -96,4 +104,20 @@ const PERMISSIONS = [
     'reports.view'   => ['administrator', 'supervisor'],
     'logs.view'      => ['administrator', 'supervisor'],
     'users.manage'   => ['administrator'],                 // add, edit, reset password
+    'settings.manage' => ['administrator'],                // Settings > IP Access Filter
+    'equipment.edit'        => ['administrator', 'supervisor'],   // add and edit equipment
+    'equipment.credentials' => ['administrator'],                 // see, set and reveal device usernames and passwords
+    'equipment.delete'      => ['administrator'],
 ];
+
+// Equipment: the two categories, and suggestions for the Type box (free text is allowed too).
+const EQUIPMENT_CATEGORIES = [
+    'manageable'   => 'Manageable',
+    'unmanageable' => 'Unmanageable',
+];
+const EQUIPMENT_TYPES = [
+    'manageable'   => ['Router', 'Switch', 'Mesh / Access point', 'Firewall', 'Controller', 'Server', 'NVR / DVR', 'UPS', 'Other'],
+    'unmanageable' => ['Switch', 'Table', 'Chair', 'Cabinet / Rack', 'Cable / Tools', 'Monitor', 'Computer', 'Printer', 'Other'],
+];
+const EQUIPMENT_STATUSES = ['Active', 'Spare', 'Defective', 'Retired'];
+const MANAGEMENT_PROTOCOLS = ['HTTPS', 'HTTP', 'SSH', 'Telnet', 'Winbox', 'Other'];

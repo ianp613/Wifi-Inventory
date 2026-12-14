@@ -1,6 +1,6 @@
 <?php
     /**
-     * Copyright © PID 2021
+     * Copyright © Paul Ian Dumdum 2021
      * DB PHP script is for database management
      * This is a script from Sole PHP Framework v4.0
      *

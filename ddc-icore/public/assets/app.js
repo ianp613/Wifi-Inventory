@@ -12,6 +12,36 @@ document.addEventListener('change', (ev) => {
   if (ev.target.name === 'measurement_type') fillUnits(ev.target.form);
 });
 
+// Sidebar accordion: one section open at a time.
+document.addEventListener('click', (ev) => {
+  const head = ev.target.closest('.group-head');
+  if (!head) return;
+  const group = head.closest('[data-group]');
+  const open = !group.classList.contains('open');
+  for (const g of document.querySelectorAll('[data-group]')) {
+    const on = g === group && open;
+    g.classList.toggle('open', on);
+    g.querySelector('.group-head').setAttribute('aria-expanded', on);
+    g.querySelector('.group-body').toggleAttribute('inert', !on);
+  }
+});
+
+// Equipment form: show the fields that belong to the chosen category.
+function fillCategory(form) {
+  const sel = form.querySelector('select[name="category"]');
+  if (!sel) return;
+  for (const fs of form.querySelectorAll('fieldset[data-category]')) {
+    const on = fs.dataset.category === sel.value;
+    fs.hidden = !on;
+    for (const el of fs.querySelectorAll('input, select, textarea')) el.disabled = !on;
+  }
+  const types = form.querySelector('datalist[data-types]');
+  if (types) types.replaceChildren(...(JSON.parse(types.dataset.types)[sel.value] || []).map((t) => new Option(t)));
+}
+document.addEventListener('change', (ev) => {
+  if (ev.target.name === 'category') fillCategory(ev.target.form);
+});
+
 // Dialogs: copy the button's data-* values into the dialog's fields.
 document.addEventListener('click', (ev) => {
   const opener = ev.target.closest('[data-open]');
@@ -25,9 +55,12 @@ document.addEventListener('click', (ev) => {
       else if (el.name in opener.dataset) el.value = opener.dataset[el.name];
       if (el.name === 'measurement_type') fillUnits(el.form);
     }
+    fillCategory(dlg.querySelector('form'));
     dlg.querySelector('[data-text="label"]').textContent = opener.dataset.label || '';
     dlg.showModal();
   }
+  const fill = ev.target.closest('[data-fill]');
+  if (fill) fill.closest('form').querySelector(`[name="${fill.dataset.fill}"]`).value = fill.dataset.value;
   if (ev.target.closest('[data-close]')) ev.target.closest('dialog').close();
   const reveal = ev.target.closest('[data-reveal]');
   if (reveal) {
@@ -48,7 +81,7 @@ document.addEventListener('click', (ev) => {
     eye.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
   }
   const info = ev.target.closest('[data-info]');
-  if (info) Swal.fire({ ...swalBase, icon: 'info', titleText: 'Forgot password?', text: info.dataset.info });
+  if (info) Swal.fire({ ...swalBase, icon: 'warning', titleText: 'Forgot password?', text: info.dataset.info });
 });
 
 // Sign-in page: Caps Lock warning and a busy state while signing in.
@@ -95,6 +128,22 @@ async function showMessages() {
   for (const [type, message] of JSON.parse(holder.dataset.messages)) {
     if (type === 'welcome') {
       await Swal.fire({ ...swalBase, icon: 'success', titleText: message, text: `Welcome to ${holder.dataset.app}.`, timer: 3000, timerProgressBar: true });
+    } else if (type === 'blocked') {
+      await Swal.fire({ ...swalBase, icon: 'warning', titleText: 'Unauthorized connection', text: message, confirmButtonColor: '#c02626' });
+    } else if (type === 'credential') {
+      const [name, user, pass] = JSON.parse(message);
+      await Swal.fire({ ...swalBase, titleText: 'Login details', width: 440,
+        html: '<p class="muted"></p><div class="cred"><span>Username</span><code data-u></code><button type="button" class="btn small" data-c="u">Copy</button><span>Password</span><code data-p></code><button type="button" class="btn small" data-c="p">Copy</button></div>',
+        didOpen: (el) => {
+          el.querySelector('p').textContent = name;
+          el.querySelector('[data-u]').textContent = user || '—';
+          el.querySelector('[data-p]').textContent = pass || '—';
+          el.addEventListener('click', async (e) => {
+            const b = e.target.closest('[data-c]');
+            if (!b) return;
+            try { await navigator.clipboard.writeText(b.dataset.c === 'u' ? user : pass); b.textContent = 'Copied'; } catch { b.textContent = 'Not copied'; }
+          });
+        }, confirmButtonText: 'Close' });
     } else if (type === 'error') {
       await Swal.fire({ ...swalBase, icon: 'error', titleText: 'Please check', text: message });
     } else {
@@ -113,16 +162,20 @@ document.querySelectorAll('[data-table]').forEach((box) => {
   const pager = box.querySelector('[data-pager]');
   const all = [...body.rows];
   const size = 15;
+  // Remember the page for this table, so a reload (or coming back after an action) stays put.
+  const key = `page:${location.pathname}${location.search}:${[...document.querySelectorAll('[data-table]')].indexOf(box)}`;
   let page = 0;
+  try { page = parseInt(sessionStorage.getItem(key), 10) || 0; } catch {}
 
   function render() {
     const q = (search?.value || '').toLowerCase();
     const rows = all.filter((r) => [...r.cells].filter((c) => !c.classList.contains('row-actions'))
       .some((c) => c.textContent.toLowerCase().includes(q)));
     const pages = Math.max(1, Math.ceil(rows.length / size));
-    page = Math.min(page, pages - 1);
+    page = Math.max(0, Math.min(page, pages - 1));
+    try { sessionStorage.setItem(key, page); } catch {}
     body.replaceChildren(...rows.slice(page * size, (page + 1) * size));
-    pager.replaceChildren();
+    pager?.replaceChildren();
     if (!all.length) return;
     const info = document.createElement('span');
     info.textContent = rows.length ? `Showing ${page * size + 1}–${Math.min(rows.length, (page + 1) * size)} of ${rows.length}` : 'No matches';
@@ -145,5 +198,9 @@ document.querySelectorAll('[data-table]').forEach((box) => {
     all.sort((a, b) => dir * val(a).localeCompare(val(b), undefined, { numeric: true }));
     render();
   }));
+
+  document.addEventListener('contextmenu', (event) => {
+    event.preventDefault();
+  });
   render();
 });

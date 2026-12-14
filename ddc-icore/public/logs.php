@@ -6,12 +6,17 @@ $actions = [
     'restock' => 'Restock', 'claimed' => 'Claimed', 'adjustment' => 'Count correction',
     'requested' => 'Requested', 'approved' => 'Approved', 'declined' => 'Declined',
     'item_added' => 'Item added', 'item_edited' => 'Item edited', 'item_archived' => 'Item archived',
+    'equipment_added' => 'Equipment added', 'equipment_edited' => 'Equipment edited', 'equipment_deleted' => 'Equipment deleted',
 ];
+if (can('equipment.credentials')) $actions['credentials_viewed'] = 'Login viewed';
 // Account activity is shown only to those who manage accounts.
 if (can('users.manage')) {
     $actions += [
         'user_added' => 'Account added', 'user_edited' => 'Account edited', 'password_reset' => 'Password reset',
         'user_enabled' => 'Account reactivated', 'user_disabled' => 'Account deactivated',
+        'login' => 'Signed in', 'login_blocked' => 'Sign-in blocked (IP)', 'login_failed' => 'Failed sign-in',
+        'ipfilter_on' => 'IP filter on', 'ipfilter_off' => 'IP filter off', 'ip_added' => 'IP authorized', 'ip_removed' => 'IP removed',
+        'ip_whitelisted' => 'Account whitelisted', 'ip_unwhitelisted' => 'Whitelist removed',
     ];
 }
 $action = isset($actions[query('action')]) ? query('action') : '';
@@ -36,12 +41,11 @@ $rows = db_run(
 page_start('Logs', 'logs');
 ?>
 <form method="get" class="card filters">
-  <label>Action<select name="action"><option value="">All actions</option>
+  <label>Action<select name="action" data-autosubmit><option value="">All actions</option>
     <?php foreach ($actions as $k => $v): ?><option value="<?= $k ?>"<?= $k === $action ? ' selected' : '' ?>><?= $v ?></option><?php endforeach; ?>
   </select></label>
-  <label>From<input type="date" name="from" value="<?= e($from) ?>"></label>
-  <label>To<input type="date" name="to" value="<?= e($to) ?>"></label>
-  <button class="btn primary">Filter</button>
+  <label>From<input type="date" name="from" value="<?= e($from) ?>" data-autosubmit></label>
+  <label>To<input type="date" name="to" value="<?= e($to) ?>" data-autosubmit></label>
   <a class="btn" href="logs.php">Clear</a>
 </form>
 <section class="card" data-table>
