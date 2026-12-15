@@ -47,7 +47,12 @@ function theme_save(string $theme, bool $fx): void
 {
     $theme = theme_clean($theme);
     $u = current_user();
-    ipf_run('INSERT INTO inv_user_prefs (user_id, theme, fx) VALUES (?,?,?) ON DUPLICATE KEY UPDATE theme = VALUES(theme), fx = VALUES(fx)', [$u['id'], $theme, (int) $fx]);
+    try {
+        ipf_run('INSERT INTO inv_user_prefs (user_id, theme, fx) VALUES (?,?,?) ON DUPLICATE KEY UPDATE theme = VALUES(theme), fx = VALUES(fx)', [$u['id'], $theme, (int) $fx]);
+    } catch (PDOException $e) {
+        error_log('DDC ICORE theme save failed: ' . $e->getMessage());
+        throw new UserError('Could not save the theme' . (can('settings.manage') ? ' (database: ' . mb_substr($e->getMessage(), 0, 200) . ')' : '. Please tell the administrator.'));
+    }
     theme_cookie($theme, $fx);
     flash(THEMES[$theme][0] . ' theme applied.');
 }

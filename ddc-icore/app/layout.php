@@ -1,4 +1,11 @@
 <?php
+/** Asset URL with a version stamp, so browsers fetch the new file after an update instead of using an old cached copy. */
+function asset(string $path): string
+{
+    $f = __DIR__ . '/../public/' . $path;
+    return $path . (is_file($f) ? '?v=' . filemtime($f) : '');
+}
+
 function head_html(string $title): void
 {
     $th = user_theme(); ?>
@@ -9,11 +16,11 @@ function head_html(string $title): void
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= e($title) ?> · <?= e(APP_NAME) ?></title>
 <link rel="icon" type="image/png" href="assets/img/favicon.png">
-<link rel="stylesheet" href="assets/vendor/sweetalert2/sweetalert2.min.css">
-<link rel="stylesheet" href="assets/themes.css">
-<link rel="stylesheet" href="assets/app.css">
-<script src="assets/vendor/sweetalert2/sweetalert2.min.js" defer></script>
-<script src="assets/app.js" defer></script>
+<link rel="stylesheet" href="<?= e(asset('assets/vendor/sweetalert2/sweetalert2.min.css')) ?>">
+<link rel="stylesheet" href="<?= e(asset('assets/themes.css')) ?>">
+<link rel="stylesheet" href="<?= e(asset('assets/app.css')) ?>">
+<script src="<?= e(asset('assets/vendor/sweetalert2/sweetalert2.min.js')) ?>" defer></script>
+<script src="<?= e(asset('assets/app.js')) ?>" defer></script>
 </head>
 <?php }
 

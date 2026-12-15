@@ -18,14 +18,12 @@ const IP_FILTER_TABLES = [   // all small helper tables; created automatically o
        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
     "CREATE TABLE IF NOT EXISTS inv_ip_exempt (
-       user_id INT UNSIGNED NOT NULL PRIMARY KEY,
-       FOREIGN KEY (user_id) REFERENCES inv_users(id) ON DELETE CASCADE
+       user_id INT UNSIGNED NOT NULL PRIMARY KEY
      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
     "CREATE TABLE IF NOT EXISTS inv_user_prefs (
        user_id INT UNSIGNED NOT NULL PRIMARY KEY,
        theme   VARCHAR(20) NOT NULL DEFAULT 'system',
-       fx      TINYINT(1)  NOT NULL DEFAULT 1,
-       FOREIGN KEY (user_id) REFERENCES inv_users(id) ON DELETE CASCADE
+       fx      TINYINT(1)  NOT NULL DEFAULT 1
      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
 ];
 
@@ -38,7 +36,10 @@ function ipf_run(string $sql, array $params = []): PDOStatement
     } catch (PDOException $e) {
         if ($ensured || !in_array($e->getCode(), ['42S02', '1146'], true) && !str_contains($e->getMessage(), "doesn't exist")) throw $e;
         $ensured = true;
-        foreach (IP_FILTER_TABLES as $ddl) DB::conn()->exec($ddl);
+        foreach (IP_FILTER_TABLES as $ddl) {
+            try { DB::conn()->exec($ddl); }
+            catch (PDOException $x) { error_log('DDC ICORE: could not create a helper table: ' . $x->getMessage()); }   // one failure must not block the others
+        }
         return db_run($sql, $params);
     }
 }
