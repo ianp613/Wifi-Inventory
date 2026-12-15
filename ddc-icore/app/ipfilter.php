@@ -5,7 +5,7 @@
  * unless the administrator has whitelisted that account to sign in from anywhere.
  */
 
-const IP_FILTER_TABLES = [
+const IP_FILTER_TABLES = [   // all small helper tables; created automatically on first use if the upgrade SQL was not imported
     "CREATE TABLE IF NOT EXISTS inv_settings (
        name  VARCHAR(40)  NOT NULL PRIMARY KEY,
        value VARCHAR(255) NOT NULL DEFAULT ''
@@ -19,6 +19,12 @@ const IP_FILTER_TABLES = [
      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
     "CREATE TABLE IF NOT EXISTS inv_ip_exempt (
        user_id INT UNSIGNED NOT NULL PRIMARY KEY,
+       FOREIGN KEY (user_id) REFERENCES inv_users(id) ON DELETE CASCADE
+     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+    "CREATE TABLE IF NOT EXISTS inv_user_prefs (
+       user_id INT UNSIGNED NOT NULL PRIMARY KEY,
+       theme   VARCHAR(20) NOT NULL DEFAULT 'system',
+       fx      TINYINT(1)  NOT NULL DEFAULT 1,
        FOREIGN KEY (user_id) REFERENCES inv_users(id) ON DELETE CASCADE
      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
 ];
@@ -94,6 +100,13 @@ function server_public_ip(bool $fresh = false): ?string
     }
     setting_set('public_ip', $found . '|' . time());
     return $found;
+}
+
+/** Last known public IP without any network call (null if never looked up). */
+function public_ip_cached(): ?string
+{
+    $ip = explode('|', setting_get('public_ip'), 2)[0];
+    return is_public_ip($ip) ? $ip : null;
 }
 
 /** The address of the machine making the request, as the server sees it (may be 127.0.0.1 or a LAN address). */
@@ -202,8 +215,9 @@ function connection_authorized(array $user, ?string $ip = null): bool
 /** For the logs and warnings: the public IP, plus the local address when it differs ("203.0.113.5 (local 192.168.1.20)"). */
 function ip_label(?string $public = null): string
 {
-    $public ??= client_ip();
     $local = local_ip();
+    // With the filter off nothing depends on the public IP, so never wait for the internet just to write a log line.
+    $public ??= is_public_ip($local) ? $local : (ip_filter_enabled() ? client_ip() : public_ip_cached());
     if ($public === null) return "unknown public IP (local $local)";
     return $public === $local ? $public : "$public (local $local)";
 }

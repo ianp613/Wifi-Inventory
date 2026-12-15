@@ -25,8 +25,8 @@ handle_post(function () {
         throw new UserError('Wrong User ID/Email or Password.');
     }
     // Right password: now check the connection. Checked after the password so a stranger learns nothing about accounts.
-    $ip = client_ip(true);   // fresh lookup: a connection's public IP can change
-    if (!connection_authorized($user, $ip)) {
+    $ip = ip_filter_enabled() ? client_ip(true) : null;   // fresh lookup: a connection's public IP can change (not needed while the filter is off)
+    if (!connection_authorized($user, $ip)) {   // note: with the filter off this is always true
         log_signin($user, 'login_blocked', 'Blocked: unauthorized connection from ' . ip_label($ip));
         flash($ip === null
             ? 'The system could not detect your public IP address (it may have no internet access), so this sign-in cannot be verified. This attempt has been logged. Ask the administrator.'
@@ -37,6 +37,7 @@ handle_post(function () {
     $viaWhitelist = ip_filter_enabled() && !ip_allowed($ip);   // only whitelisted accounts get here from an unlisted address
     log_signin($user, 'login', 'Signed in from ' . ip_label($ip) . ($viaWhitelist ? ' (whitelisted account)' : ''));
     session_regenerate_id(true);
+    try { $p = ipf_run('SELECT theme, fx FROM inv_user_prefs WHERE user_id = ?', [$user['id']])->fetch(PDO::FETCH_ASSOC); if ($p) theme_cookie(theme_clean($p['theme']), (bool) $p['fx']); } catch (Throwable) {}
     $_SESSION['uid'] = (int) $user['id'];
     $_SESSION['seen'] = time();
     $_SESSION['pwh'] = hash('sha256', $user['password']);

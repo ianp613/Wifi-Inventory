@@ -204,3 +204,40 @@ document.querySelectorAll('[data-table]').forEach((box) => {
   });
   render();
 });
+
+
+// Seasonal decorations (snow, hearts, leaves…). Purely visual: ignored by the mouse, off for reduced motion or when switched off.
+(() => {
+  const root = document.documentElement;
+  const sets = {
+    christmas:  { dir: 'fall',  glyphs: ['❄', '❅', '❆', '🎄'] },
+    newyear:    { dir: 'fall',  glyphs: ['🎉', '✨', '🎊', '⭐'] },
+    valentines: { dir: 'rise',  glyphs: ['❤️', '💕', '💖', '💗'] },
+    sakura:     { dir: 'fall',  glyphs: ['🌸', '🌸', '💮'] },
+    summer:     { dir: 'drift', glyphs: ['☀️', '🌴', '🍉', '🌊'] },
+    autumn:     { dir: 'fall',  glyphs: ['🍂', '🍁', '🍂'] },
+    halloween:  { dir: 'drift', glyphs: ['🦇', '🎃', '🕸️'] },
+    cloud:      { dir: 'drift', glyphs: ['☁️', '☁️', '⛅'] },
+    ocean:      { dir: 'rise',  glyphs: ['🫧', '🫧', '🐚'] },
+  };
+  const set = sets[root.dataset.theme];
+  if (!set || root.dataset.fx !== '1' || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const layer = document.createElement('div');
+  layer.className = 'fx ' + set.dir;
+  layer.setAttribute('aria-hidden', 'true');
+  const count = innerWidth < 700 ? 10 : 20;
+  for (let i = 0; i < count; i++) {
+    const s = document.createElement('span');
+    const dur = set.dir === 'drift' ? 38 + Math.random() * 40 : 12 + Math.random() * 14;
+    s.textContent = set.glyphs[i % set.glyphs.length];
+    s.style.fontSize = (set.dir === 'drift' ? 22 + Math.random() * 26 : 14 + Math.random() * 16) + 'px';
+    s.style.left = Math.random() * 100 + '%';
+    s.style.setProperty('--y', Math.random() * 80 + '%');
+    s.style.setProperty('--dx', (Math.random() * 120 - 60) + 'px');
+    s.style.setProperty('--rot', (Math.random() * 360 - 180) + 'deg');
+    s.style.animationDuration = dur + 's';
+    s.style.animationDelay = -Math.random() * dur + 's';
+    layer.append(s);
+  }
+  document.body.append(layer);
+})();

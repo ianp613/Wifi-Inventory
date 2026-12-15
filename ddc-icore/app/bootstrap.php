@@ -4,6 +4,7 @@ require __DIR__ . '/db_v3.php';
 require __DIR__ . '/repo.php';
 require __DIR__ . '/services.php';
 require __DIR__ . '/ipfilter.php';
+require __DIR__ . '/theme.php';
 require __DIR__ . '/layout.php';
 
 date_default_timezone_set(APP_TIMEZONE);

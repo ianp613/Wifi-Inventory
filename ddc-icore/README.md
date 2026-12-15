@@ -108,3 +108,15 @@ filter appear in Logs (administrator only), with the IP address.
 * If the server is behind a reverse proxy or load balancer, list its address in `TRUSTED_PROXIES` in `app/config.php`,
   otherwise every visitor looks like the proxy. Leave it empty on a normal server.
 * Tables are created automatically on first use; `upgrade_ip_filter.sql` does the same by hand.
+
+## Settings > Theme (everyone)
+
+Each person picks their own look: System (follows the device), Light, Dark, Cloud, Ocean, and seasonal
+themes Christmas, New Year, Valentines, Sakura, Summer, Autumn (also the "fall" look) and Halloween.
+The choice is saved on the account (and in a cookie so the sign-in page matches). Seasonal themes can show
+falling snow, hearts, leaves and so on; there is a switch to turn that off, and it is off automatically for
+devices set to reduced motion. The `inv_user_prefs` table is created automatically on first use.
+
+To add or change a theme, edit the palettes in `tools/gen_themes.py`, run `python3 tools/gen_themes.py`
+(it rewrites `public/assets/themes.css` and warns about low text contrast), then add the theme to `THEMES`
+in `app/theme.php`, and its decorations in `public/assets/app.js` if wanted.

@@ -1,14 +1,16 @@
 <?php
 function head_html(string $title): void
-{ ?>
+{
+    $th = user_theme(); ?>
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="<?= e($th['theme']) ?>" data-fx="<?= $th['fx'] ? '1' : '0' ?>">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= e($title) ?> · <?= e(APP_NAME) ?></title>
 <link rel="icon" type="image/png" href="assets/img/favicon.png">
 <link rel="stylesheet" href="assets/vendor/sweetalert2/sweetalert2.min.css">
+<link rel="stylesheet" href="assets/themes.css">
 <link rel="stylesheet" href="assets/app.css">
 <script src="assets/vendor/sweetalert2/sweetalert2.min.js" defer></script>
 <script src="assets/app.js" defer></script>
@@ -40,6 +42,7 @@ function icon(string $name): string
         'unmanageable' => '<path d="M4 10h16M6 10V5h12v5M6 10v10M18 10v10M6 15h12"/>',
         'settings' => '<path d="M12 15a3 3 0 100-6 3 3 0 000 6zM19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/>',
         'shield'   => '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3zM9 12l2 2 4-4"/>',
+        'palette'  => '<path d="M12 3a9 9 0 100 18c1.1 0 1.8-.8 1.8-1.7 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.8-1.7 1.7-1.7H17a4 4 0 004-4c0-4.4-4-8.2-9-8.2zM7.5 12h.01M9.5 8h.01M14.5 8h.01"/>',
         'chevron'  => '<path d="M9 6l6 6-6 6"/>',
         'sign-out' => '<path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9"/>',
     ];
@@ -63,10 +66,10 @@ function page_start(string $title, string $active): void
             ['equip-unmanageable', 'equipment.php?category=unmanageable', 'Unmanageable', 'unmanageable', true],
         ]],
         ['settings', 'Settings', 0, [
+            ['settings-theme', 'theme.php', 'Theme', 'palette', true],
             ['settings-ip', 'ip_filter.php', 'IP Access Filter', 'shield', can('settings.manage')],
         ]],
     ];
-    if (!can('settings.manage')) array_pop($sections);
     $single = [
         ['logs', 'logs.php', 'Logs', can('logs.view')],
         ['users', 'users.php', 'Users', can('users.manage')],
