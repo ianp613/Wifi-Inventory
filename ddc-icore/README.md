@@ -138,10 +138,15 @@ in `app/theme.php`, and its decorations in `public/assets/app.js` if wanted.
 Everything in the Equipments module is logged (equipment added, edited and deleted with what changed, device
 logins viewed, buildings/rooms/projects added or removed). The Action filter has "Equipment (all activity)".
 
-Administrators have a "Clear logs…" button: Today, Last 7 days, Last 30 days or Clear all, confirmed with the
+Logs has two tabs: **Consumables** (restock, claims, requests, count corrections, item changes: your stock history)
+and **Equipment & system** (equipment, locations, accounts, sign-ins, IP filter, clearing). They are cleared
+separately, so clearing one never touches the other.
+
+Administrators have a clear button on each tab (Today, Last 7 days, Last 30 days or Clear all), confirmed with the
 administrator's own password (5 wrong passwords in 10 minutes pauses it). "Last 7 days" removes the entries from
-the past 7 days and keeps older ones. A "Logs cleared" entry saying who cleared what, how many entries and when
-is written afterwards and always stays; wrong-password attempts are logged too.
+the past 7 days and keeps older ones. A "Logs cleared" entry saying who cleared which logs, how many entries and when
+is written afterwards, kept in the Equipment & system tab, so it also survives clearing the consumable logs.
+Wrong-password attempts are logged too.
 
 ## Sign-in assistant
 

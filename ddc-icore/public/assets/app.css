@@ -255,3 +255,22 @@ html[data-theme=space] body{background-color:var(--bg);background-image:
 .asst-form button{border:0;border-radius:10px;padding:0 14px;font:inherit;font-weight:600;cursor:pointer;color:#04201d;background:#2dd4bf}
 .asst-note{margin:0;padding:0 12px 9px;font-size:11px;color:#93a6bb;text-align:center}
 @media (prefers-reduced-motion:reduce){.asst-fab{transition:none}}
+
+.tabs{display:flex;gap:6px;margin-bottom:14px;border-bottom:1px solid var(--line)}
+.tabs a{padding:9px 16px;text-decoration:none;color:var(--muted);font-weight:600;border-bottom:3px solid transparent;margin-bottom:-1px}
+.tabs a:hover{color:var(--ink)}.tabs a.active{color:var(--accent-b,var(--ink));border-bottom-color:var(--accent)}
+
+/* Assistant animation: the button pops and the window grows out of it */
+.asst-panel{transform-origin:bottom right;animation:asst-in .32s cubic-bezier(.2,.9,.3,1.25) both}
+.asst-panel.closing{animation:asst-out .18s ease-in both}
+@keyframes asst-in{from{opacity:0;transform:translateY(18px) scale(.55)}to{opacity:1;transform:none}}
+@keyframes asst-out{from{opacity:1;transform:none}to{opacity:0;transform:translateY(14px) scale(.7)}}
+.asst-fab svg{transition:transform .3s cubic-bezier(.2,.9,.3,1.25)}
+.asst.open .asst-fab svg{transform:rotate(360deg) scale(.9)}
+.asst.open .asst-fab{animation:asst-pop .4s ease-out}
+@keyframes asst-pop{0%{transform:scale(1)}40%{transform:scale(.86)}100%{transform:scale(1)}}
+.asst-fab:not(.seen){animation:asst-nudge 2.4s ease-in-out 1.2s 2}
+@keyframes asst-nudge{0%,100%{transform:none}10%{transform:translateY(-7px)}20%{transform:none}30%{transform:translateY(-4px)}40%{transform:none}}
+.asst-msg,.asst-chips{animation:asst-msg .25s ease-out both}
+@keyframes asst-msg{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.asst-panel,.asst-panel.closing,.asst-msg,.asst-chips,.asst.open .asst-fab,.asst-fab:not(.seen){animation:none}.asst-fab svg{transition:none}}

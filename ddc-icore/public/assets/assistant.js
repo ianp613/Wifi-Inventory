@@ -108,18 +108,26 @@
   }
 
   let started = false;
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  let closer = 0;
   function open(on) {
-    panel.hidden = !on;
+    clearTimeout(closer);
     toggle.setAttribute('aria-expanded', String(on));
+    toggle.classList.add('seen');
     root.classList.toggle('open', on);
     if (on) {
-      if (!started) { started = true; add('bot', [`Hi! I’m the sign-in assistant. Ask me anything about signing in to ${app}.`]); suggest(); }
+      panel.classList.remove('closing');
+      panel.hidden = false;                      // showing it starts the pop-up animation in the CSS
+      if (!started) { started = true; add('bot', [`Hi! I\u2019m the sign-in assistant. Ask me anything about signing in to ${app}.`]); suggest(); }
       input.focus();
+    } else {
+      panel.classList.add('closing');            // play the closing animation, then hide it
+      closer = setTimeout(() => { panel.hidden = true; panel.classList.remove('closing'); }, calm.matches ? 0 : 190);
     }
   }
-  toggle.addEventListener('click', () => open(panel.hidden));
-  root.querySelector('[data-close]').addEventListener('click', () => { open(false); toggle.focus(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden) open(false); });
+  toggle.addEventListener('click', () => open(panel.hidden || panel.classList.contains('closing')));
+  root.querySelector('[data-asst-close]').addEventListener('click', () => { open(false); toggle.focus(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden && !panel.classList.contains('closing')) open(false); });
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const v = input.value.trim().slice(0, 200);

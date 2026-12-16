@@ -554,8 +554,16 @@ const LOG_CLEAR_RANGES = [
     'all'   => ['all logs', '1 = 1'],
 ];
 
+/** Log entries about consumables: stock, requests and items. Everything else (equipment, accounts, sign-ins, settings) is "system". */
+const CONSUMABLE_LOG_ACTIONS = ['restock', 'claimed', 'adjustment', 'requested', 'approved', 'declined', 'item_added', 'item_edited', 'item_archived'];
+
 function logs_clear(): void
 {
+    $scope = post('tab') === 'system' ? 'system' : 'consumables';
+    $in = "'" . implode("','", CONSUMABLE_LOG_ACTIONS) . "'";
+    $scopeCond = $scope === 'consumables' ? "action IN ($in)" : "action NOT IN ($in)";
+    $scopeName = $scope === 'consumables' ? 'consumable logs' : 'equipment and system logs';
+
     $me = current_user();
     $range = post('range');
     if (!isset(LOG_CLEAR_RANGES[$range])) throw new UserError('Choose what to clear.');
@@ -568,15 +576,15 @@ function logs_clear(): void
 
     $hash = (string) db_run('SELECT password FROM inv_users WHERE id = ?', [$me['id']])->fetchColumn();
     if (!password_verify($pw, $hash)) {
-        log_action('logs_clear_failed', 'Wrong password when trying to clear ' . LOG_CLEAR_RANGES[$range][0]);
+        log_action('logs_clear_failed', "Wrong password when trying to clear $scopeName (" . LOG_CLEAR_RANGES[$range][0] . ') from ' . ip_label());
         throw new UserError('Wrong password. Nothing was cleared.');
     }
     [$label, $cond] = LOG_CLEAR_RANGES[$range];
     $removed = 0;
-    db_transaction(function () use ($cond, $label, &$removed) {
-        $removed = db_run("DELETE FROM inv_logs WHERE $cond")->rowCount();
-        // Written after the delete, so the record of who cleared what always stays.
-        log_action('logs_cleared', ($label === 'Today' ? 'Cleared today' : "Cleared $label") . " ($removed entries removed)");
+    db_transaction(function () use ($cond, $label, $scopeCond, $scopeName, &$removed) {
+        $removed = db_run("DELETE FROM inv_logs WHERE ($cond) AND $scopeCond")->rowCount();
+        // Written after the delete, so the record of who cleared what always stays (it is kept with the system logs).
+        log_action('logs_cleared', "Cleared $scopeName: " . ($label === 'Today' ? 'today' : $label) . " ($removed entries removed) from " . ip_label());
     });
-    flash($removed ? "$removed log entries cleared ($label)." : "No log entries to clear ($label).");
+    flash($removed ? "$removed log entries cleared ($scopeName, $label)." : "No log entries to clear ($scopeName, $label).");
 }
