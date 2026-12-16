@@ -78,8 +78,8 @@ assigned to and remarks. Manageable devices (routers, managed switches, APs) als
 IP address, MAC, VLAN, management port and protocol, firmware, username and password.
 Unmanageable items (tables, chairs, unmanaged switches) have a quantity instead.
 
-Existing install: import `upgrade_equipment.sql` once (adds the `inv_equipment` table only).
-New install: `schema.sql` already includes it.
+Existing install: import `upgrade_all.sql` once (adds only new tables).
+New install: `schema.sql` already includes everything.
 
 Device passwords are encrypted with the key in `app/secret.key`, created on first use.
 Back that file up with the database: if it is lost, the saved passwords cannot be read
@@ -95,27 +95,32 @@ A non-whitelisted person who uses the right password from an unauthorized addres
 warning popup and the attempt is logged. Sign-ins, blocked and failed attempts, and every change to the
 filter appear in Logs (administrator only), with the IP address.
 
-* The filter uses the visitor's PUBLIC IP, the one whatismyipaddress.com shows. Someone on the same network as
-  the server (localhost, 192.168.x.x, 10.x.x.x) shares that network's public IP, so the server looks it up from
-  the internet (services listed in `PUBLIC_IP_SERVICES` in `app/config.php`). The server therefore needs internet
-  access. The result is cached for 10 minutes and refreshed at every sign-in.
-* Add a single public address (203.177.127.150) or a range (203.0.113.0/24). IPv6 works too.
-  Local addresses (127.0.0.1, 192.168.x.x, 10.x.x.x) are refused as rules.
+* A visitor is allowed when EITHER their local address (as the server sees it, e.g. 192.168.1.20) OR their public IP
+  (the one whatismyipaddress.com shows) matches a rule. Local rules are checked first and need no internet lookup;
+  the public IP is looked up (services in `PUBLIC_IP_SERVICES` in `app/config.php`, cached 10 minutes) only when
+  no local rule matched.
+* Rules can be a single address (203.177.127.150, 127.0.0.1) or a range (203.0.113.0/24, 192.168.1.0/24, 10.0.0.0/8).
+  IPv6 works too. Ranges wider than IPv4 /8 (IPv6 /16), `0.0.0.0` and multicast are refused.
+* Behind a tunnel or proxy on the same machine, a visitor on your LAN shows up with their local address only if the
+  proxy forwards it; otherwise the public-IP rule is the one that applies.
 * The filter is checked on every page, not only at sign-in: removing an address or a whitelist signs the
   affected people out on their next click.
 * The system refuses a change that would lock the administrator who is making it out.
 * Locked out anyway? `php tools/ip_filter_off.php` switches the filter off.
-* If the server is behind a reverse proxy or load balancer, list its address in `TRUSTED_PROXIES` in `app/config.php`,
-  otherwise every visitor looks like the proxy. Leave it empty on a normal server.
-* Tables are created automatically on first use; `upgrade_ip_filter.sql` does the same by hand.
+* Behind Cloudflare, a Cloudflare Tunnel (cloudflared) or a reverse proxy: the real visitor address is read from the
+  header the proxy adds (CF-Connecting-IP, X-Real-IP or X-Forwarded-For). Those headers are believed only when the
+  request comes from Cloudflare's published addresses (`CLOUDFLARE_RANGES`), from this server itself (a tunnel or
+  proxy on the same machine) or from an address in `TRUSTED_PROXIES`; from anyone else they are ignored, since they
+  could be faked. The Settings page shows how your address was detected and the raw headers, for troubleshooting.
+* Import `upgrade_all.sql` once (it creates every new table; the app's database account then needs only SELECT/INSERT/UPDATE/DELETE).
 
 ## Settings > Theme (everyone)
 
 Each person picks their own look: System (follows the device), Light, Dark, Cloud, Ocean, and seasonal
-themes Christmas, New Year, Valentines, Sakura, Summer, Autumn (also the "fall" look) and Halloween.
+themes Christmas, New Year, Valentines, Sakura, Summer, Autumn (also the "fall" look) and Halloween, plus Space (rockets, shooting stars and an asteroid belt).
 The choice is saved on the account (and in a cookie so the sign-in page matches). Seasonal themes can show
 falling snow, hearts, leaves and so on; there is a switch to turn that off, and it is off automatically for
-devices set to reduced motion. The `inv_user_prefs` table is created automatically on first use.
+devices set to reduced motion. The `inv_user_prefs` table comes from `upgrade_all.sql`.
 
 To add or change a theme, edit the palettes in `tools/gen_themes.py`, run `python3 tools/gen_themes.py`
 (it rewrites `public/assets/themes.css` and warns about low text contrast), then add the theme to `THEMES`

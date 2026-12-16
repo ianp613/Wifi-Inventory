@@ -34,6 +34,7 @@ T={  # key: scheme, bg, card, ink, muted, line, nav, accent, accent_d, brand_lin
  'sakura':    dict(s='light',bg='#fff5f8',card='#ffffff',ink='#33202a',muted='#7a5a68',line='#f3dde5',nav='#3d2338',accent='#be185d',accent_d='#9d174d',brand='#f5b8cf',login=('#f472b6','#db2777','#a855f7')),
  'summer':    dict(s='light',bg='#fff8e6',card='#ffffff',ink='#2a2410',muted='#6b6040',line='#f1e4bd',nav='#0b5d7a',accent='#ea580c',accent_d='#fb7c2d',brand='#ffd166',login=('#f59e0b','#ea580c','#0891b2')),
  'autumn':    dict(s='light',bg='#faf2e7',card='#fffdf9',ink='#2d1f14',muted='#755f4c',line='#eadcc8',nav='#3b2314',accent='#b45309',accent_d='#92400e',brand='#e3a15a',login=('#d97706','#b45309','#9a3412')),
+ 'space':     dict(s='dark', bg='#060818',card='#0e1230',ink='#e8ecff',muted='#a3acd6',line='#242a5a',nav='#03040f',accent='#8b7bff',accent_d='#a99dff',brand='#5b6bd6',login=('#6366f1','#8b5cf6','#06b6d4')),
  'halloween': dict(s='dark', bg='#140c1c',card='#1f1429',ink='#f1e9f7',muted='#b9a8c9',line='#37244a',nav='#0b0610',accent='#f97316',accent_d='#fb923c',brand='#7c3aed',login=('#f97316','#7c3aed','#4c1d95')),
 }
 

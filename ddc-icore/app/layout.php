@@ -10,7 +10,7 @@ function head_html(string $title): void
 {
     $th = user_theme(); ?>
 <!doctype html>
-<html lang="en" data-theme="<?= e($th['theme']) ?>" data-fx="<?= $th['fx'] ? '1' : '0' ?>">
+<html lang="en" data-theme="<?= e($th['theme']) ?>" data-fx="<?= (int) $th['fx'] ?>">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

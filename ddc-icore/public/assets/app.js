@@ -206,6 +206,9 @@ document.querySelectorAll('[data-table]').forEach((box) => {
 });
 
 
+// Theme page: explain why decorations may be hidden (the device asks for reduced motion).
+document.querySelectorAll('[data-motion-note]').forEach((n) => { if (matchMedia('(prefers-reduced-motion: reduce)').matches) n.hidden = false; });
+
 // Seasonal decorations (snow, hearts, leaves…). Purely visual: ignored by the mouse, off for reduced motion or when switched off.
 (() => {
   const root = document.documentElement;
@@ -219,12 +222,45 @@ document.querySelectorAll('[data-table]').forEach((box) => {
     halloween:  { dir: 'drift', glyphs: ['🦇', '🎃', '🕸️'] },
     cloud:      { dir: 'drift', glyphs: ['☁️', '☁️', '⛅'] },
     ocean:      { dir: 'rise',  glyphs: ['🫧', '🫧', '🐚'] },
+    space:      { dir: 'space' },
   };
   const set = sets[root.dataset.theme];
-  if (!set || root.dataset.fx !== '1' || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (!set || root.dataset.fx === '0') return;
+  if (root.dataset.fx !== '2' && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const layer = document.createElement('div');
   layer.className = 'fx ' + set.dir;
   layer.setAttribute('aria-hidden', 'true');
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  if (set.dir === 'space') {
+    // rockets, shooting stars, an asteroid belt, twinkling stars and the odd planet or saucer
+    const small = innerWidth < 700, add = (txt, cls, css) => {
+      const s = document.createElement('span');
+      s.className = cls; s.textContent = txt;
+      for (const [k, v] of Object.entries(css)) k.startsWith('--') ? s.style.setProperty(k, v) : (s.style[k] = v);
+      layer.append(s); return s;
+    };
+    for (let i = 0; i < (small ? 2 : 3); i++) {
+      const d = rnd(26, 44);
+      add('🚀', 'sp-rocket', { fontSize: rnd(26, 38) + 'px', bottom: rnd(-4, 40) + 'vh', animationDuration: d + 's', animationDelay: -rnd(0, d) + 's' });
+    }
+    for (let i = 0; i < (small ? 4 : 7); i++) {
+      const d = rnd(7, 16);
+      add('', 'sp-star', { left: rnd(0, 80) + '%', top: rnd(0, 55) + '%', '--d': rnd(420, 760) + 'px', animationDuration: d + 's', animationDelay: -rnd(0, d) + 's' });
+    }
+    for (let i = 0; i < (small ? 8 : 16); i++) {   // the belt: slow rocks in a band that climbs across the screen
+      const d = rnd(45, 95);
+      add(i % 6 === 5 ? '☄️' : '🪨', 'sp-rock', { fontSize: rnd(14, 30) + 'px', top: rnd(58, 82) + '%', '--dy': rnd(-26, -8) + 'vh', '--rot': rnd(-540, 540) + 'deg', animationDuration: d + 's', animationDelay: -rnd(0, d) + 's' });
+    }
+    for (let i = 0; i < (small ? 8 : 18); i++) {
+      const d = rnd(2.5, 6);
+      add('✦', 'sp-twinkle', { left: rnd(0, 100) + '%', top: rnd(0, 100) + '%', fontSize: rnd(8, 15) + 'px', animationDuration: d + 's', animationDelay: -rnd(0, d) + 's' });
+    }
+    for (const [g, top, d] of [['🪐', rnd(6, 25), 150], ['🛸', rnd(10, 40), 70]]) {
+      add(g, 'sp-rock', { fontSize: g === '🪐' ? '46px' : '30px', top: top + '%', '--dy': rnd(-6, 6) + 'vh', '--rot': '0deg', animationDuration: d + 's', animationDelay: -rnd(0, d) + 's' });
+    }
+    document.body.append(layer);
+    return;
+  }
   const count = innerWidth < 700 ? 10 : 20;
   for (let i = 0; i < count; i++) {
     const s = document.createElement('span');

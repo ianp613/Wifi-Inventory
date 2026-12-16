@@ -28,23 +28,24 @@ handle_post(function () {
     $ip = ip_filter_enabled() ? client_ip(true) : null;   // fresh lookup: a connection's public IP can change (not needed while the filter is off)
     if (!connection_authorized($user, $ip)) {   // note: with the filter off this is always true
         log_signin($user, 'login_blocked', 'Blocked: unauthorized connection from ' . ip_label($ip));
+        $where = ip_label($ip);
         flash($ip === null
             ? 'The system could not detect your public IP address (it may have no internet access), so this sign-in cannot be verified. This attempt has been logged. Ask the administrator.'
-            : "You tried to sign in from $ip, which is not an authorized connection for your account. This attempt has been logged. Please sign in from your authorized network or ask the administrator.", 'blocked');
+            : "You tried to sign in from $where, which is not an authorized connection for your account. This attempt has been logged. Please sign in from your authorized network or ask the administrator.", 'blocked');
         return;
     }
     db_modify('inv_users', (int) $user['id'], ['failed_attempts' => 0, 'locked_until' => null]);
-    $viaWhitelist = ip_filter_enabled() && !ip_allowed($ip);   // only whitelisted accounts get here from an unlisted address
+    $viaWhitelist = ip_filter_enabled() && !ip_rule_allows($ip);   // only whitelisted accounts get here from an unlisted address
     log_signin($user, 'login', 'Signed in from ' . ip_label($ip) . ($viaWhitelist ? ' (whitelisted account)' : ''));
     session_regenerate_id(true);
-    try { $p = ipf_run('SELECT theme, fx FROM inv_user_prefs WHERE user_id = ?', [$user['id']])->fetch(PDO::FETCH_ASSOC); if ($p) theme_cookie(theme_clean($p['theme']), (bool) $p['fx']); } catch (Throwable) {}
+    try { $p = ipf_run('SELECT theme, fx FROM inv_user_prefs WHERE user_id = ?', [$user['id']])->fetch(PDO::FETCH_ASSOC); if ($p) theme_cookie(theme_clean($p['theme']), fx_clean($p['fx'])); } catch (Throwable) {}
     $_SESSION['uid'] = (int) $user['id'];
     $_SESSION['seen'] = time();
     $_SESSION['pwh'] = hash('sha256', $user['password']);
     flash("Hello, {$user['first_name']}!", 'welcome');
 }, 'login.php');
 
-head_html('Login'); ?>
+head_html('Sign in'); ?>
 <p class="cpr-l"><?= e(APP_COPYRIGHT)?></p>
 <body class="auth">
 <form method="post" class="login-card">
@@ -66,7 +67,7 @@ head_html('Login'); ?>
     </button>
   </div>
   <p class="caps" role="status" hidden>Caps Lock is on</p>
-  <button class="login-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h4a2 2 0 012 2v14a2 2 0 01-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg> <span>Login</span></button>
+  <button class="login-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h4a2 2 0 012 2v14a2 2 0 01-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg> <span>Sign in</span></button>
   <button type="button" class="forgot" data-info="Please ask your system administrator to reset your password.">Forgot password?</button>
   <p class="system"><?= e(APP_SUBTITLE) ?> v<?= e(APP_VERSION) ?></p>
 </form>

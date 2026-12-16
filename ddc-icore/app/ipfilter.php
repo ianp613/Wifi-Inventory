@@ -38,7 +38,7 @@ function ipf_run(string $sql, array $params = []): PDOStatement
         $ensured = true;
         foreach (IP_FILTER_TABLES as $ddl) {
             try { DB::conn()->exec($ddl); }
-            catch (PDOException $x) { error_log('DDC ICORE: could not create a helper table: ' . $x->getMessage()); }   // one failure must not block the others
+            catch (PDOException $x) { $GLOBALS['ipf_ddl_error'] = $x->getMessage(); error_log('DDC ICORE: could not create a helper table: ' . $x->getMessage()); }   // one failure must not block the others
         }
         return db_run($sql, $params);
     }
@@ -110,12 +110,50 @@ function public_ip_cached(): ?string
     return is_public_ip($ip) ? $ip : null;
 }
 
-/** The address of the machine making the request, as the server sees it (may be 127.0.0.1 or a LAN address). */
-function local_ip(): string
+/**
+ * Works out who is really connecting. Returns [address, how].
+ *  - From a Cloudflare edge address: the CF-Connecting-IP header (how = "cloudflare").
+ *  - From this server itself (a tunnel such as cloudflared, or nginx/Apache in front) or a proxy in TRUSTED_PROXIES:
+ *    CF-Connecting-IP, X-Real-IP or X-Forwarded-For (how = "proxy").
+ *  - Anything else: the connecting address itself. Those headers are ignored, because anyone can type them.
+ * $server is $_SERVER (a parameter so it can be tested).
+ */
+function resolve_client(array $server): array
 {
-    $remote = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
-    return pick_client_ip($remote, (string) ($_SERVER['HTTP_X_FORWARDED_FOR'] ?? ''), TRUSTED_PROXIES);
+    $remote = (string) ($server['REMOTE_ADDR'] ?? '');
+    $cf  = trim((string) ($server['HTTP_CF_CONNECTING_IP'] ?? ''));
+    $xri = trim((string) ($server['HTTP_X_REAL_IP'] ?? ''));
+    $xff = (string) ($server['HTTP_X_FORWARDED_FOR'] ?? '');
+    $trusted = array_merge(['127.0.0.1', '::1'], TRUSTED_PROXIES);
+
+    foreach (CLOUDFLARE_RANGES as $range) {
+        if (ip_matches($remote, $range)) {
+            return filter_var($cf, FILTER_VALIDATE_IP) ? [$cf, 'cloudflare'] : [$remote, 'direct'];
+        }
+    }
+    if (in_array($remote, $trusted, true)) {
+        foreach ([$cf, $xri] as $h) if (filter_var($h, FILTER_VALIDATE_IP)) return [$h, 'proxy'];
+        $p = pick_client_ip($remote, $xff, $trusted);
+        if ($p !== $remote) return [$p, 'proxy'];
+    }
+    return [$remote, 'direct'];
 }
+
+function client_origin(): array
+{
+    static $o = null;
+    return $o ??= resolve_client($_SERVER);
+}
+
+/** How the visitor's address was found: cloudflare, proxy, direct (a public address connected straight to the server) or network (an inside address, so the network's public IP is used). */
+function client_source(): string
+{
+    [$addr, $how] = client_origin();
+    return ($how === 'direct' && !is_public_ip($addr)) ? 'network' : $how;
+}
+
+/** The visitor's address as the server sees it (may be private, like 192.168.1.20 or 127.0.0.1). */
+function local_ip(): string { return client_origin()[0]; }
 
 /**
  * The visitor's PUBLIC IP address, the one a site like whatismyipaddress.com reports.
@@ -150,7 +188,10 @@ function ip_rule_normalize(string $in): string
     if ($bits !== null && ($bits < 0 || $bits > $max)) throw new UserError("The range must be 0 to $max for that kind of address.");
     if ($bits === 0) throw new UserError('A /0 range would allow every address. Use a smaller range.');
     $ip = inet_ntop($bin);
-    if (!is_public_ip($ip)) throw new UserError('Enter a public IP address, the one whatismyipaddress.com shows for your network. Local addresses such as 127.0.0.1 or 192.168.x.x cannot be used.');
+    if ($ip === '0.0.0.0' || $ip === '::' || ip_matches($ip, '224.0.0.0/4') || ip_matches($ip, 'ff00::/8') || $ip === '255.255.255.255') {
+        throw new UserError('That address cannot be used. Enter a device or network address, like 203.177.127.150 or 192.168.1.0/24.');
+    }
+    if ($bits !== null && $bits < (strlen($bin) === 4 ? 8 : 16)) throw new UserError('That range is too wide. Use a smaller range (IPv4 /8 or narrower).');
     return ($bits === null || $bits === $max) ? $ip : "$ip/$bits";
 }
 
@@ -205,12 +246,18 @@ function ip_exempt(int $userId): bool
     return (bool) ipf_run('SELECT 1 FROM inv_ip_exempt WHERE user_id = ?', [$userId])->fetchColumn();
 }
 
-/** May this account use the system from this address right now? */
+/** Does a rule in the list cover this visitor, by their local address (192.168.x.x, 127.0.0.1) or their public IP? */
+function ip_rule_allows(?string $public = null): bool
+{
+    if (ip_allowed(local_ip())) return true;          // cheap, and needs no internet lookup
+    return ip_allowed($public ?? client_ip());        // the public IP is looked up only when it matters
+}
+
+/** May this account use the system from this connection right now? */
 function connection_authorized(array $user, ?string $ip = null): bool
 {
     if (!ip_filter_enabled()) return true;
-    if (ip_exempt((int) $user['id'])) return true;
-    return ip_allowed($ip ?? client_ip());   // the public IP is looked up only when it matters
+    return ip_exempt((int) $user['id']) || ip_rule_allows($ip);
 }
 
 /** For the logs and warnings: the public IP, plus the local address when it differs ("203.0.113.5 (local 192.168.1.20)"). */
@@ -240,7 +287,7 @@ function log_signin(array $user, string $action, string $details): void
 function ip_guard_self(): void
 {
     $me = current_user();
-    if (ip_filter_enabled_now() && !ip_exempt((int) $me['id']) && !ip_allowed(client_ip())) {
+    if (ip_filter_enabled_now() && !ip_exempt((int) $me['id']) && !ip_rule_allows()) {
         throw new UserError('That would lock you out: your own public IP (' . (client_ip() ?? 'unknown') . ') would no longer be authorized. Add your address or whitelist your account first.');
     }
 }
