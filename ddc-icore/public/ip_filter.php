@@ -31,7 +31,7 @@ page_start('IP Access Filter', 'settings-ip');
       <strong>Status:</strong>
       <span class="badge <?= $on ? 'ok' : '' ?>"><?= $on ? 'On' : 'Off' ?></span>
       <p class="muted small" style="margin:6px 0 0">
-        <?= $on ? 'Only connections matching the addresses below, and whitelisted accounts, can sign in. The public IP is checked first, then the local address (like 192.168.1.20); when the list has both kinds of rule, both must match.' : 'Anyone with a valid account can sign in from any address.' ?>
+        <?= $on ? 'Only connections matching the addresses below, and whitelisted accounts, can sign in. The public IP must always be allowed first. Local rules (like 192.168.1.0/24) then limit which devices on that network can sign in.' : 'Anyone with a valid account can sign in from any address.' ?>
       </p>
     </div>
     <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="<?= $on ? 'off' : 'on' ?>">
@@ -114,7 +114,7 @@ dialog_start('d-add', 'Add authorized IP address', 'add'); ?>
   <p class="muted small">
     <?php if ($ip !== null): ?><button type="button" class="btn small" data-fill="rule" data-value="<?= e($ip) ?>">Use my public IP (<?= e($ip) ?>)</button><?php endif; ?>
     <?php if ($local !== $ip): ?> <button type="button" class="btn small" data-fill="rule" data-value="<?= e($local) ?>">Use my local IP (<?= e($local) ?>)</button><?php endif; ?><br>
-    A <strong>public</strong> IP is the one whatismyipaddress.com shows for your network. A <strong>local</strong> address is the one inside your network, like 192.168.1.20 or a range like 192.168.1.0/24, so you can limit which devices inside the network may sign in. When the list has both public and local rules, a visitor must match both.</p>
+    A <strong>public</strong> IP is the one whatismyipaddress.com shows for your network. A <strong>local</strong> address is the one inside your network, like 192.168.1.20 or a range like 192.168.1.0/24, so you can limit which devices inside the network may sign in. A local rule alone allows nobody: there must be a public rule too, and the visitor must match both.</p>
 <?php dialog_end('Add');
 dialog_start('d-remove', 'Remove IP address', 'remove'); echo '<p>People connecting from this address will no longer be able to sign in, unless their account is whitelisted.</p>'; dialog_end('Remove', 'danger');
 page_end();

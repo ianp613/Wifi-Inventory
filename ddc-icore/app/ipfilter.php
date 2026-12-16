@@ -255,11 +255,14 @@ function ip_in_rules(?string $ip, array $rules): bool
 }
 
 /**
- * Is this visitor covered by the allow list? Both checks must pass, public first:
- *  1. PUBLIC rules (203.177.127.150, 203.0.113.0/24): the visitor's public IP must match one.
- *  2. LOCAL rules (192.168.1.0/24, 127.0.0.1): the visitor's local address must match one.
- * A check only applies when the list has rules of that kind. A visitor whose address is already public
- * (for example through Cloudflare) has no separate local address, so only the public check applies to them.
+ * Is this visitor covered by the allow list? The public IP is ALWAYS required to be allowed, and only then is the
+ * local address looked at:
+ *  1. The visitor's public IP must match a PUBLIC rule (203.177.127.150, 203.0.113.0/24). No public match = blocked,
+ *     whatever the local address is. A list with only local rules therefore allows nobody.
+ *  2. Then, if the list has LOCAL rules (192.168.1.0/24, 127.0.0.1) and the visitor is on a local network, their
+ *     local address must match one of them too, so it narrows down which devices of an allowed network may sign in.
+ * A visitor whose address is already public (for example through Cloudflare) has no separate local address,
+ * so for them only step 1 applies.
  */
 function ip_rule_allows(?string $public = null): bool
 {
@@ -267,14 +270,10 @@ function ip_rule_allows(?string $public = null): bool
     foreach (ipf_run('SELECT rule FROM inv_ip_allow')->fetchAll(PDO::FETCH_COLUMN) as $rule) {
         if (is_public_ip(explode('/', $rule)[0])) $pubRules[] = $rule; else $locRules[] = $rule;
     }
-    if (!$pubRules && !$locRules) return false;
-
+    if (!$pubRules) return false;                                                     // no public rule: nobody is authorized
+    if (!ip_in_rules($public ?? client_ip(), $pubRules)) return false;                // 1. public IP first
     $local = local_ip();
-    $localIsPrivate = !is_public_ip($local);
-    if (!$pubRules && !$localIsPrivate) return false;       // only local rules, and this visitor is not on a local network
-
-    if ($pubRules && !ip_in_rules($public ?? client_ip(), $pubRules)) return false;   // 1. public IP first
-    if ($locRules && $localIsPrivate && !ip_in_rules($local, $locRules)) return false; // 2. then the local address
+    if ($locRules && !is_public_ip($local) && !ip_in_rules($local, $locRules)) return false;  // 2. then the local address
     return true;
 }
 
