@@ -256,9 +256,13 @@ html[data-theme=space] body{background-color:var(--bg);background-image:
 .asst-note{margin:0;padding:0 12px 9px;font-size:11px;color:#93a6bb;text-align:center}
 @media (prefers-reduced-motion:reduce){.asst-fab{transition:none}}
 
-.tabs{display:flex;gap:6px;margin-bottom:14px;border-bottom:1px solid var(--line)}
-.tabs a{padding:9px 16px;text-decoration:none;color:var(--muted);font-weight:600;border-bottom:3px solid transparent;margin-bottom:-1px}
-.tabs a:hover{color:var(--ink)}.tabs a.active{color:var(--accent-b,var(--ink));border-bottom-color:var(--accent)}
+.seg{display:inline-flex;gap:4px;padding:4px;margin:0 0 20px;border-radius:14px;background:var(--neutral-t);max-width:100%;flex-wrap:wrap}
+.seg a{display:inline-flex;align-items:center;gap:8px;padding:9px 18px;border-radius:10px;text-decoration:none;font-weight:600;color:var(--neutral-ink);transition:background .18s,color .18s,box-shadow .18s}
+.seg a svg{width:17px;height:17px}
+.seg a:hover{color:var(--ink);background:color-mix(in srgb,var(--card) 55%,transparent)}
+.seg a.active{background:var(--card);color:var(--accent-fg);box-shadow:0 1px 3px #0f172a26,0 0 0 1px var(--line)}
+.seg a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.seg a{transition:none}}
 
 /* Assistant animation: the button pops and the window grows out of it */
 .asst-panel{transform-origin:bottom right;animation:asst-in .32s cubic-bezier(.2,.9,.3,1.25) both}

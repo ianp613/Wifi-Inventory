@@ -57,9 +57,9 @@ $rows = db_run(
 
 page_start('Logs', 'logs');
 ?>
-<nav class="tabs" aria-label="Log type">
-  <a href="logs.php?tab=consumables"<?= $tab === 'consumables' ? ' class="active" aria-current="page"' : '' ?>>Consumables</a>
-  <a href="logs.php?tab=system"<?= $tab === 'system' ? ' class="active" aria-current="page"' : '' ?>>Equipment &amp; system</a>
+<nav class="seg" aria-label="Log type">
+  <a href="logs.php?tab=consumables"<?= $tab === 'consumables' ? ' class="active" aria-current="page"' : '' ?>><?= icon('stock') ?>Consumables</a>
+  <a href="logs.php?tab=system"<?= $tab === 'system' ? ' class="active" aria-current="page"' : '' ?>><?= icon('equipment') ?>Equipment &amp; system</a>
 </nav>
 <form method="get" class="card filters">
   <input type="hidden" name="tab" value="<?= e($tab) ?>">
