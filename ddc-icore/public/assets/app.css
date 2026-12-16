@@ -222,3 +222,13 @@ html[data-theme=space] body{background-color:var(--bg);background-image:
 @keyframes sp-shoot{0%{opacity:0;transform:translate3d(0,0,0) rotate(35deg)}2%{opacity:1}10%,100%{opacity:0;transform:translate3d(calc(var(--d)*.819),calc(var(--d)*.574),0) rotate(35deg)}}
 @keyframes sp-belt{to{transform:translate3d(calc(100vw + 160px),var(--dy,-12vh),0) rotate(var(--rot,360deg))}}
 @keyframes sp-twinkle{0%,100%{opacity:.15;transform:scale(.7)}50%{opacity:.95;transform:scale(1.1)}}
+
+/* Equipment location pickers and the Locations page */
+.place select[hidden],.place input[hidden]{display:none}.place label input+select,.place label select+input{margin-top:6px}
+.place-note{margin:2px 0 8px}
+.loc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:16px}
+.loc-card{margin:0}.loc-head{display:flex;gap:10px;align-items:center;justify-content:space-between;margin-bottom:6px}.loc-head h2{margin:0}
+.loc-sec{margin-top:12px}.loc-sec h3{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:0 0 6px;display:flex;justify-content:space-between;align-items:center}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{display:inline-flex;align-items:center;gap:4px;background:var(--neutral-t);color:var(--neutral-ink);border-radius:99px;padding:2px 4px 2px 10px;font-size:12.5px}
+.chip button{border:0;background:none;color:inherit;cursor:pointer;font-size:15px;line-height:1;padding:0 5px;border-radius:50%;opacity:.7}.chip button:hover{opacity:1;background:var(--bad-t);color:var(--bad)}

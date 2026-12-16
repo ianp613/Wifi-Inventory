@@ -6,7 +6,7 @@ $actions = [
     'restock' => 'Restock', 'claimed' => 'Claimed', 'adjustment' => 'Count correction',
     'requested' => 'Requested', 'approved' => 'Approved', 'declined' => 'Declined',
     'item_added' => 'Item added', 'item_edited' => 'Item edited', 'item_archived' => 'Item archived',
-    'equipment_added' => 'Equipment added', 'equipment_edited' => 'Equipment edited', 'equipment_deleted' => 'Equipment deleted',
+    'equipment_added' => 'Equipment added', 'equipment_edited' => 'Equipment edited', 'equipment_deleted' => 'Equipment deleted', 'location_added' => 'Location added', 'location_removed' => 'Location removed',
 ];
 if (can('equipment.credentials')) $actions['credentials_viewed'] = 'Login viewed';
 // Account activity is shown only to those who manage accounts.

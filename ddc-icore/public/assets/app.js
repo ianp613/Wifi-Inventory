@@ -40,7 +40,50 @@ function fillCategory(form) {
 }
 document.addEventListener('change', (ev) => {
   if (ev.target.name === 'category') fillCategory(ev.target.form);
+  if (['building', 'room', 'project'].includes(ev.target.name) && ev.target.closest('[data-place]')) refreshPlace(ev.target.form);
 });
+
+// Equipment location: building > room / project lists, or "Others…" to type one in.
+const PLACE_OTHER = '__other__';
+function refreshPlace(form) {
+  const box = form.querySelector('[data-place]');
+  if (!box) return;
+  const catalog = JSON.parse(box.dataset.catalog || '{}');
+  const f = form.elements;
+  const custom = f.building.value === PLACE_OTHER;
+  const fill = (sel, first, items) => {
+    const keep = sel.value;
+    sel.replaceChildren(new Option(first, ''), ...items.map((t) => new Option(t)), new Option('Others…', PLACE_OTHER));
+    sel.value = [...sel.options].some((o) => o.value === keep) ? keep : '';
+  };
+  const b = catalog[f.building.value] || { rooms: [], projects: [] };
+  fill(f.room, 'Choose a room…', b.rooms);
+  fill(f.project, '—', b.projects);
+  if (custom) { f.room.value = PLACE_OTHER; f.project.value = PLACE_OTHER; }   // a building that is not listed has no list of rooms
+  f.room.hidden = f.project.hidden = custom;
+  for (const k of ['building', 'room', 'project']) f[k + '_other'].hidden = f[k].value !== PLACE_OTHER;
+  f.building_other.required = !f.building_other.hidden;
+  f.room_other.required = !f.room_other.hidden;
+}
+function fillPlace(form, want = {}) {
+  const box = form.querySelector('[data-place]');
+  if (!box) return;
+  const f = form.elements;
+  const catalog = JSON.parse(box.dataset.catalog || '{}');
+  f.building.replaceChildren(new Option('Choose a building…', ''), ...Object.keys(catalog).map((t) => new Option(t)), new Option('Others…', PLACE_OTHER));
+  const set = (key, value) => {
+    const sel = f[key];
+    if (!value) { sel.value = ''; return; }
+    if ([...sel.options].some((o) => o.value === value)) sel.value = value;
+    else { sel.value = PLACE_OTHER; f[key + '_other'].value = value; }
+  };
+  f.building_other.value = f.room_other.value = f.project_other.value = '';
+  if (!want.building && want.legacy) { set('building', want.legacy); }      // saved before buildings existed: shown as typed text
+  else set('building', want.building || '');
+  refreshPlace(form);
+  if (want.building || !want.legacy) { set('room', want.room || ''); set('project', want.project || ''); }
+  refreshPlace(form);
+}
 
 // Dialogs: copy the button's data-* values into the dialog's fields.
 document.addEventListener('click', (ev) => {
@@ -56,6 +99,7 @@ document.addEventListener('click', (ev) => {
       if (el.name === 'measurement_type') fillUnits(el.form);
     }
     fillCategory(dlg.querySelector('form'));
+    fillPlace(dlg.querySelector('form'), opener.dataset);
     dlg.querySelector('[data-text="label"]').textContent = opener.dataset.label || '';
     dlg.showModal();
   }

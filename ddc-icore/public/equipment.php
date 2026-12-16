@@ -18,12 +18,18 @@ handle_post(function (string $action) {
     }
 }, 'equipment.php?category=' . $cat);
 
-$rows = db_run('SELECT * FROM inv_equipment WHERE category = ? ORDER BY name', [$cat])->fetchAll(PDO::FETCH_ASSOC);
+$rows = db_run('SELECT e.*, COALESCE(p.building, \'\') AS building, COALESCE(p.room, \'\') AS room, COALESCE(p.project, \'\') AS project
+    FROM inv_equipment e LEFT JOIN inv_equipment_place p ON p.equipment_id = e.id WHERE e.category = ? ORDER BY e.name', [$cat])->fetchAll(PDO::FETCH_ASSOC);
 $units = array_sum(array_column($rows, 'quantity'));
 $active = count(array_filter($rows, fn($r) => $r['status'] === 'Active'));
 $bad = count(array_filter($rows, fn($r) => $r['status'] === 'Defective'));
 $title = EQUIPMENT_CATEGORIES[$cat] . ' equipment';
 $statusClass = ['Active' => 'ok', 'Spare' => 'spare', 'Defective' => 'out', 'Retired' => ''];
+
+$catalog = [];
+foreach (location_catalog() as $bName => $b) {
+    $catalog[$bName] = ['rooms' => array_column($b['rooms'], 'name'), 'projects' => array_column($b['projects'], 'name')];
+}
 
 page_start($title, 'equip-' . $cat);
 ?>
@@ -48,9 +54,10 @@ page_start($title, 'equip-' . $cat);
     <tbody>
     <?php foreach ($rows as $r):
         $data = '';
-        $keys = ['id', 'category', 'name', 'type', 'brand', 'model', 'serial_no', 'status', 'quantity', 'location', 'assigned_to', 'remarks', 'ip_address', 'mac_address', 'vlan', 'mgmt_port', 'mgmt_protocol', 'firmware'];
+        $keys = ['id', 'category', 'name', 'type', 'brand', 'model', 'serial_no', 'status', 'quantity', 'building', 'room', 'project', 'assigned_to', 'remarks', 'ip_address', 'mac_address', 'vlan', 'mgmt_port', 'mgmt_protocol', 'firmware'];
         if ($canCred) $keys[] = 'username';
         foreach ($keys as $k) $data .= " data-$k=\"" . e($r[$k] ?? '') . '"';
+        if ($r['building'] === '') $data .= ' data-legacy="' . e($r['location']) . '"';   // saved before buildings existed
         $data .= ' data-label="' . e($r['name']) . '"';
         $hasLogin = $r['username'] !== '' || $r['password_enc'] !== ''; ?>
       <tr>
@@ -59,7 +66,7 @@ page_start($title, 'equip-' . $cat);
         <?php if ($managed): ?>
           <td class="mono"><?= e($r['ip_address'] ?: '—') ?></td><td class="opt"><?= e($r['vlan'] ?: '—') ?></td><td class="opt"><?= $r['mgmt_port'] ? (int) $r['mgmt_port'] : '—' ?></td>
         <?php else: ?><td class="num"><?= (int) $r['quantity'] ?></td><?php endif; ?>
-        <td><?= e($r['location']) ?></td>
+        <td><?php if ($r['building'] !== ''): ?><?= e($r['building']) ?><br><span class="muted small"><?= e($r['room'] . ($r['project'] !== '' ? ' › ' . $r['project'] : '')) ?></span><?php else: ?><?= e($r['location']) ?><?php endif; ?></td>
         <td class="opt"><?= e($r['assigned_to'] ?: '—') ?></td>
         <td class="opt" data-value="<?= e($r['status']) ?>"><span class="badge <?= $statusClass[$r['status']] ?? '' ?>"><?= e($r['status']) ?></span></td>
         <td class="opt"><span class="muted small"><?= e($r['remarks']) ?></span></td>
@@ -98,8 +105,15 @@ if ($canEdit) {
       <label>Serial no.<input name="serial_no" maxlength="80"></label>
     </div>
     <div class="row">
-      <label>Location<input name="location" required maxlength="120" placeholder="e.g. IT Tech Room, Rack 1"></label>
       <label>Assigned to<input name="assigned_to" maxlength="120"></label>
+    </div>
+    <p class="muted small place-note">Location: pick the building, room and project. Choose <strong>Others…</strong> when it is not in the list.</p>
+    <div class="place" data-place data-catalog="<?= e(json_encode($catalog, JSON_UNESCAPED_UNICODE)) ?>">
+      <div class="row three">
+        <label>Building<select name="building" required></select><input name="building_other" maxlength="100" placeholder="Type the building" hidden></label>
+        <label>Room<select name="room" required></select><input name="room_other" maxlength="100" placeholder="Type the room" hidden></label>
+        <label>Project <span class="muted">(optional)</span><select name="project"></select><input name="project_other" maxlength="100" placeholder="Type the project" hidden></label>
+      </div>
     </div>
     <fieldset data-category="unmanageable"><legend>Quantity</legend>
       <label>Number of units<input type="number" name="quantity" min="1" max="100000" value="1"></label>

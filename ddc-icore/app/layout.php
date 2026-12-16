@@ -45,6 +45,7 @@ function icon(string $name): string
         'users'    => '<path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8M22 21v-2a4 4 0 00-3-3.9M16 3.1a4 4 0 010 7.8"/>',
         'consumables' => '<path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8"/>',
         'equipment' => '<path d="M3 5h18v10H3zM8 21h8M12 15v6"/>',
+        'location' => '<path d="M12 21s7-6.2 7-11a7 7 0 10-14 0c0 4.8 7 11 7 11zM12 12a2 2 0 100-4 2 2 0 000 4z"/>',
         'manageable' => '<path d="M4 14h16v6H4zM7 14V9M12 14V6M17 14V9M8 17h.01M12 17h.01"/>',
         'unmanageable' => '<path d="M4 10h16M6 10V5h12v5M6 10v10M18 10v10M6 15h12"/>',
         'settings' => '<path d="M12 15a3 3 0 100-6 3 3 0 000 6zM19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/>',
@@ -71,6 +72,7 @@ function page_start(string $title, string $active): void
         ['equipment', 'Equipments', 0, [
             ['equip-manageable', 'equipment.php?category=manageable', 'Manageable', 'manageable', true],
             ['equip-unmanageable', 'equipment.php?category=unmanageable', 'Unmanageable', 'unmanageable', true],
+            ['equip-locations', 'locations.php', 'Locations', 'location', can('equipment.edit')],
         ]],
         ['settings', 'Settings', 0, [
             ['settings-theme', 'theme.php', 'Theme', 'palette', true],

@@ -298,6 +298,32 @@ function decrypt_secret(string $blob): string
     return $plain;
 }
 
+/** A building, room or project taken from its dropdown, or typed in when "Others" was chosen. */
+function place_part(string $key, string $label, bool $required): string
+{
+    $v = post($key);
+    if ($v === PLACE_OTHER) $v = post($key . '_other');
+    if ($required && $v === '') throw new UserError("$label is required.");
+    if (mb_strlen($v) > 100) throw new UserError("$label must be 100 characters or fewer.");
+    return $v;
+}
+
+function place_input(): array
+{
+    return [
+        'building' => place_part('building', 'Building', true),
+        'room'     => place_part('room', 'Room', true),
+        'project'  => place_part('project', 'Project', false),
+    ];
+}
+
+function place_save(int $equipmentId, array $p): void
+{
+    db_run('INSERT INTO inv_equipment_place (equipment_id, building, room, project) VALUES (?, ?, ?, ?)
+            ON DUPLICATE KEY UPDATE building = VALUES(building), room = VALUES(room), project = VALUES(project)',
+        [$equipmentId, $p['building'], $p['room'], $p['project']]);
+}
+
 function equipment_input(int $ignoreId = 0): array
 {
     $cat = post('category');
@@ -314,11 +340,13 @@ function equipment_input(int $ignoreId = 0): array
         'serial_no'   => field('serial_no', 'Serial no.', 80, false),
         'status'      => $status,
         'quantity'    => 1,
-        'location'    => field('location', 'Location', 120),
+        'location'    => '',   // filled in below from building / room / project
         'assigned_to' => field('assigned_to', 'Assigned to', 120, false),
         'remarks'     => field('remarks', 'Remarks', 500, false),
         'ip_address' => '', 'mac_address' => '', 'vlan' => '', 'mgmt_port' => null, 'mgmt_protocol' => '', 'firmware' => '', 'username' => '',
     ];
+    $d['place'] = place_input();
+    $d['location'] = mb_substr(implode(' › ', array_filter($d['place'])), 0, 120);
     if ($cat === 'unmanageable') {
         $d['quantity'] = int_field('quantity', 'Quantity', 1, 100000);
         return $d;
@@ -359,8 +387,9 @@ function equipment_create(): void
         $d['username'] = field('username', 'Username', 100, false);
         $d['password_enc'] = encrypt_secret((string) ($_POST['password'] ?? ''));
     }
-    db_transaction(function () use ($d) {
-        db_insert('inv_equipment', $d);
+    $place = $d['place']; unset($d['place']);
+    db_transaction(function () use ($d, $place) {
+        place_save(db_insert('inv_equipment', $d), $place);
         log_action('equipment_added', "Added {$d['name']} ({$d['type']}) at {$d['location']}");
     });
     flash("{$d['name']} added.");
@@ -380,14 +409,18 @@ function equipment_edit(int $id): void
         unset($d['username']);   // supervisors cannot touch login details
         if ($d['category'] === 'unmanageable') $d['password_enc'] = '';
     }
+    $place = $d['place']; unset($d['place']);
+    $oldPlace = db_run('SELECT building, room, project FROM inv_equipment_place WHERE equipment_id = ?', [$id])->fetch(PDO::FETCH_ASSOC) ?: ['building' => '', 'room' => '', 'project' => ''];
     $changes = [];
     foreach ($d as $k => $v) {
         if ($k !== 'password_enc' && (string) ($old[$k] ?? '') !== (string) ($v ?? '')) $changes[] = str_replace('_', ' ', $k) . ": '" . ($old[$k] ?? '') . "' → '" . ($v ?? '') . "'";
     }
     if ($pwChanged) $changes[] = 'password changed';
+    if ($place !== $oldPlace && !preg_grep('/^location:/', $changes)) $changes[] = "location: '{$old['location']}' → '{$d['location']}'";
     if (!$changes) { flash('No changes.'); return; }
-    db_transaction(function () use ($id, $d, $old, $changes) {
+    db_transaction(function () use ($id, $d, $old, $changes, $place) {
         db_modify('inv_equipment', $id, $d);
+        place_save($id, $place);
         log_action('equipment_edited', "{$old['name']}: " . implode('; ', $changes));
     });
     flash('Equipment saved.');
@@ -398,6 +431,7 @@ function equipment_delete(int $id): void
     $old = db_find('inv_equipment', $id) ?: throw new UserError('That equipment was already deleted.');
     db_transaction(function () use ($id, $old) {
         db_run('DELETE FROM inv_equipment WHERE id = ?', [$id]);
+        db_run('DELETE FROM inv_equipment_place WHERE equipment_id = ?', [$id]);
         log_action('equipment_deleted', "Deleted {$old['name']} ({$old['type']}) at {$old['location']}");
     });
     flash("{$old['name']} deleted.");
@@ -410,4 +444,100 @@ function equipment_reveal(int $id): void
     $pw = decrypt_secret($row['password_enc']);
     log_action('credentials_viewed', "Viewed login of {$row['name']}");
     flash(json_encode([$row['name'], $row['username'], $pw], JSON_UNESCAPED_UNICODE), 'credential');
+}
+
+// ---- Locations: buildings with their rooms and projects (the choices in the equipment form) ----
+
+/** [building => ['rooms' => [...], 'projects' => [...]]] in the order they were added. */
+function location_catalog(): array
+{
+    $out = [];
+    foreach (db_run('SELECT id, name FROM inv_buildings ORDER BY id')->fetchAll(PDO::FETCH_ASSOC) as $b) {
+        $out[$b['name']] = ['id' => (int) $b['id'], 'rooms' => [], 'projects' => []];
+        $byId[(int) $b['id']] = $b['name'];
+    }
+    foreach (['rooms' => 'inv_building_rooms', 'projects' => 'inv_building_projects'] as $key => $table) {
+        foreach (db_run("SELECT id, building_id, name FROM $table ORDER BY id")->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            if (isset($byId[(int) $r['building_id']])) $out[$byId[(int) $r['building_id']]][$key][] = ['id' => (int) $r['id'], 'name' => $r['name']];
+        }
+    }
+    return $out;
+}
+
+/** One name per line, trimmed, without blanks or repeats. */
+function name_lines(string $text, string $label): array
+{
+    $names = [];
+    foreach (preg_split('/\R/u', $text) as $line) {
+        $n = trim($line);
+        if ($n === '') continue;
+        if (mb_strlen($n) > 100) throw new UserError("$label \"" . mb_substr($n, 0, 30) . "…\" is longer than 100 characters.");
+        $names[mb_strtolower($n)] ??= $n;
+    }
+    if (count($names) > 200) throw new UserError('That is too many at once (200 at most).');
+    return array_values($names);
+}
+
+function location_kind(string $kind): array
+{
+    return match ($kind) {
+        'room'    => ['inv_building_rooms', 'room'],
+        'project' => ['inv_building_projects', 'project'],
+        default   => throw new UserError('Unknown kind.'),
+    };
+}
+
+function location_add_building(): void
+{
+    $name = field('name', 'Building name', 100);
+    $rooms = name_lines(post('rooms'), 'Room');
+    $projects = name_lines(post('projects'), 'Project');
+    if (db_run('SELECT 1 FROM inv_buildings WHERE name = ?', [$name])->fetchColumn()) throw new UserError("There is already a building named $name.");
+    db_transaction(function () use ($name, $rooms, $projects) {
+        $id = db_insert('inv_buildings', ['name' => $name]);
+        foreach ($rooms as $n) db_run('INSERT IGNORE INTO inv_building_rooms (building_id, name) VALUES (?, ?)', [$id, $n]);
+        foreach ($projects as $n) db_run('INSERT IGNORE INTO inv_building_projects (building_id, name) VALUES (?, ?)', [$id, $n]);
+        log_action('location_added', "Added building $name with " . count($rooms) . ' rooms and ' . count($projects) . ' projects');
+    });
+    flash("$name added.");
+}
+
+function location_add_items(int $buildingId, string $kind): void
+{
+    [$table, $word] = location_kind($kind);
+    $b = db_find('inv_buildings', $buildingId) ?: throw new UserError('That building no longer exists.');
+    $names = name_lines(post('names'), ucfirst($word));
+    if (!$names) throw new UserError('Type at least one ' . $word . ', one per line.');
+    $added = [];
+    db_transaction(function () use ($table, $buildingId, $names, $b, $word, &$added) {
+        foreach ($names as $n) {
+            if (db_run("INSERT IGNORE INTO $table (building_id, name) VALUES (?, ?)", [$buildingId, $n])->rowCount()) $added[] = $n;
+        }
+        if ($added) log_action('location_added', "Added {$word}s to {$b['name']}: " . implode(', ', $added));
+    });
+    flash($added ? count($added) . " {$word}(s) added to {$b['name']}." : 'They were all in the list already.');
+}
+
+function location_remove_item(int $id, string $kind): void
+{
+    [$table, $word] = location_kind($kind);
+    $row = db_run("SELECT t.name, b.name AS building FROM $table t JOIN inv_buildings b ON b.id = t.building_id WHERE t.id = ?", [$id])->fetch(PDO::FETCH_ASSOC)
+        ?: throw new UserError('That was already removed.');
+    db_transaction(function () use ($table, $id, $row, $word) {
+        db_run("DELETE FROM $table WHERE id = ?", [$id]);
+        log_action('location_removed', "Removed $word {$row['name']} from {$row['building']}");
+    });
+    flash("{$row['name']} removed.");
+}
+
+function location_delete_building(int $id): void
+{
+    $b = db_find('inv_buildings', $id) ?: throw new UserError('That building was already removed.');
+    db_transaction(function () use ($id, $b) {
+        db_run('DELETE FROM inv_building_rooms WHERE building_id = ?', [$id]);
+        db_run('DELETE FROM inv_building_projects WHERE building_id = ?', [$id]);
+        db_run('DELETE FROM inv_buildings WHERE id = ?', [$id]);
+        log_action('location_removed', "Removed building {$b['name']} with its rooms and projects");
+    });
+    flash("{$b['name']} removed from the list.");
 }

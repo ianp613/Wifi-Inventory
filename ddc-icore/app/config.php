@@ -115,6 +115,8 @@ const PERMISSIONS = [
     'equipment.delete'      => ['administrator'],
 ];
 
+const PLACE_OTHER = '__other__';   // the "Others" choice in the building / room / project dropdowns
+
 // Equipment: the two categories, and suggestions for the Type box (free text is allowed too).
 const EQUIPMENT_CATEGORIES = [
     'manageable'   => 'Manageable',

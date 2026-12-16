@@ -73,12 +73,18 @@ Use HTTPS if the system is reachable from outside your network.
 
 ## Equipments
 
-Sidebar: Equipments > Manageable / Unmanageable. Every item has a name, type, location,
-assigned to and remarks. Manageable devices (routers, managed switches, APs) also have
+Sidebar: Equipments > Manageable / Unmanageable / Locations. Every item has a name, type, location
+(building, room and project), assigned to and remarks. Manageable devices (routers, managed switches, APs) also have
 IP address, MAC, VLAN, management port and protocol, firmware, username and password.
 Unmanageable items (tables, chairs, unmanaged switches) have a quantity instead.
 
-Existing install: import `upgrade_all.sql` once (adds only new tables).
+Locations: pick the building, room and project from the lists, or choose Others… to type one that is not listed.
+Equipments > Locations (administrator and supervisor) manages the lists: add a building with its rooms and
+projects (one per line), add more rooms or projects to a building later, remove an entry, or (administrator)
+delete a building. Equipment keeps the location it was saved with when a list entry is removed. The starting list
+(1st/2nd Flr. Main and Annex buildings, Palo Office, Real Office, Roaming | Multi-site) is loaded once by the SQL import.
+
+Existing install: import `upgrade_all.sql` once (adds only new tables; safe to run again).
 New install: `schema.sql` already includes everything.
 
 Device passwords are encrypted with the key in `app/secret.key`, created on first use.
