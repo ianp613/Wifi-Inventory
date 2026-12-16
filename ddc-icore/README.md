@@ -132,3 +132,21 @@ devices set to reduced motion. The `inv_user_prefs` table comes from `upgrade_al
 To add or change a theme, edit the palettes in `tools/gen_themes.py`, run `python3 tools/gen_themes.py`
 (it rewrites `public/assets/themes.css` and warns about low text contrast), then add the theme to `THEMES`
 in `app/theme.php`, and its decorations in `public/assets/app.js` if wanted.
+
+## Logs
+
+Everything in the Equipments module is logged (equipment added, edited and deleted with what changed, device
+logins viewed, buildings/rooms/projects added or removed). The Action filter has "Equipment (all activity)".
+
+Administrators have a "Clear logs…" button: Today, Last 7 days, Last 30 days or Clear all, confirmed with the
+administrator's own password (5 wrong passwords in 10 minutes pauses it). "Last 7 days" removes the entries from
+the past 7 days and keeps older ones. A "Logs cleared" entry saying who cleared what, how many entries and when
+is written afterwards and always stays; wrong-password attempts are logged too.
+
+## Sign-in assistant
+
+The chat bubble at the bottom right of the sign-in page answers common questions (greetings, what the system is for,
+forgotten password, wrong password or locked account, unauthorized connection, no account, automatic sign-out).
+It is a fixed list of answers in `public/assets/assistant.js`: it never contacts the server or the database, so it
+cannot see or share any data, and it refuses requests for passwords, user lists or database content. To add or change
+an answer, edit the `topics` list at the top of that file.

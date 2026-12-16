@@ -390,7 +390,9 @@ function equipment_create(): void
     $place = $d['place']; unset($d['place']);
     db_transaction(function () use ($d, $place) {
         place_save(db_insert('inv_equipment', $d), $place);
-        log_action('equipment_added', "Added {$d['name']} ({$d['type']}) at {$d['location']}");
+        log_action('equipment_added', "Added {$d['category']} equipment {$d['name']} ({$d['type']}) at {$d['location']}; status {$d['status']}"
+            . ($d['category'] === 'unmanageable' ? "; quantity {$d['quantity']}" : ($d['ip_address'] !== '' ? "; IP {$d['ip_address']}" : ''))
+            . ($d['assigned_to'] !== '' ? "; assigned to {$d['assigned_to']}" : '') . (!empty($d['username']) ? '; login saved' : ''));
     });
     flash("{$d['name']} added.");
 }
@@ -432,7 +434,8 @@ function equipment_delete(int $id): void
     db_transaction(function () use ($id, $old) {
         db_run('DELETE FROM inv_equipment WHERE id = ?', [$id]);
         db_run('DELETE FROM inv_equipment_place WHERE equipment_id = ?', [$id]);
-        log_action('equipment_deleted', "Deleted {$old['name']} ({$old['type']}) at {$old['location']}");
+        log_action('equipment_deleted', "Deleted {$old['category']} equipment {$old['name']} ({$old['type']}) at {$old['location']}"
+            . ($old['ip_address'] !== '' ? "; IP {$old['ip_address']}" : '') . ($old['category'] === 'unmanageable' ? "; quantity {$old['quantity']}" : ''));
     });
     flash("{$old['name']} deleted.");
 }
@@ -540,4 +543,40 @@ function location_delete_building(int $id): void
         log_action('location_removed', "Removed building {$b['name']} with its rooms and projects");
     });
     flash("{$b['name']} removed from the list.");
+}
+
+// ---- Clearing the logs (administrator, password required) ----
+
+const LOG_CLEAR_RANGES = [
+    'today' => ['Today', 'created_at >= CURDATE()'],
+    '7'     => ['the last 7 days', 'created_at >= NOW() - INTERVAL 7 DAY'],
+    '30'    => ['the last 30 days', 'created_at >= NOW() - INTERVAL 30 DAY'],
+    'all'   => ['all logs', '1 = 1'],
+];
+
+function logs_clear(): void
+{
+    $me = current_user();
+    $range = post('range');
+    if (!isset(LOG_CLEAR_RANGES[$range])) throw new UserError('Choose what to clear.');
+    $pw = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
+    if ($pw === '') throw new UserError('Enter your password to confirm.');
+
+    // Too many wrong passwords in a short time: stop guessing.
+    $recent = (int) db_run("SELECT COUNT(*) FROM inv_logs WHERE actor_id = ? AND action = 'logs_clear_failed' AND created_at >= NOW() - INTERVAL 10 MINUTE", [$me['id']])->fetchColumn();
+    if ($recent >= 5) throw new UserError('Too many wrong passwords. Try again in a few minutes.');
+
+    $hash = (string) db_run('SELECT password FROM inv_users WHERE id = ?', [$me['id']])->fetchColumn();
+    if (!password_verify($pw, $hash)) {
+        log_action('logs_clear_failed', 'Wrong password when trying to clear ' . LOG_CLEAR_RANGES[$range][0]);
+        throw new UserError('Wrong password. Nothing was cleared.');
+    }
+    [$label, $cond] = LOG_CLEAR_RANGES[$range];
+    $removed = 0;
+    db_transaction(function () use ($cond, $label, &$removed) {
+        $removed = db_run("DELETE FROM inv_logs WHERE $cond")->rowCount();
+        // Written after the delete, so the record of who cleared what always stays.
+        log_action('logs_cleared', ($label === 'Today' ? 'Cleared today' : "Cleared $label") . " ($removed entries removed)");
+    });
+    flash($removed ? "$removed log entries cleared ($label)." : "No log entries to clear ($label).");
 }

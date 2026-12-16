@@ -71,5 +71,24 @@ head_html('Sign in'); ?>
   <button type="button" class="forgot" data-info="Please ask your system administrator to reset your password.">Forgot password?</button>
   <p class="system"><?= e(APP_SUBTITLE) ?> v<?= e(APP_VERSION) ?></p>
 </form>
+<div class="asst" data-assistant data-app="<?= e(APP_NAME) ?>" data-idle="<?= (int) IDLE_MINUTES ?>" data-minpw="<?= (int) MIN_PASSWORD ?>">
+  <section class="asst-panel" data-panel hidden aria-label="Sign-in assistant">
+    <div class="asst-head">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M21 12a8 8 0 01-11.6 7.1L4 20l1-4.6A8 8 0 1121 12z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+      <div><strong>Sign-in assistant</strong><span>Ask about signing in</span></div>
+      <button type="button" data-close aria-label="Close assistant">&times;</button>
+    </div>
+    <div class="asst-log" data-log role="log" aria-live="polite"></div>
+    <form class="asst-form" autocomplete="off">
+      <input type="text" maxlength="200" placeholder="Type your question…" aria-label="Your question">
+      <button>Send</button>
+    </form>
+    <p class="asst-note">I can&rsquo;t see or share any account data.</p>
+  </section>
+  <button type="button" class="asst-fab" data-toggle aria-expanded="false" aria-label="Open sign-in assistant">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 01-11.6 7.1L4 20l1-4.6A8 8 0 1121 12zM8.5 12h.01M12 12h.01M15.5 12h.01"/></svg>
+  </button>
+</div>
+<script src="<?= e(asset('assets/assistant.js')) ?>" defer></script>
 </body>
 </html>

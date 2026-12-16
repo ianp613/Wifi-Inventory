@@ -9,6 +9,10 @@ $actions = [
     'equipment_added' => 'Equipment added', 'equipment_edited' => 'Equipment edited', 'equipment_deleted' => 'Equipment deleted', 'location_added' => 'Location added', 'location_removed' => 'Location removed',
 ];
 if (can('equipment.credentials')) $actions['credentials_viewed'] = 'Login viewed';
+$actions['logs_cleared'] = 'Logs cleared';
+if (can('logs.clear')) $actions['logs_clear_failed'] = 'Clear logs: wrong password';
+// "All equipment activity" in one choice.
+$groups = ['equipment' => ['Equipment (all activity)', ['equipment_added', 'equipment_edited', 'equipment_deleted', 'credentials_viewed', 'location_added', 'location_removed']]];
 // Account activity is shown only to those who manage accounts.
 if (can('users.manage')) {
     $actions += [
@@ -19,12 +23,18 @@ if (can('users.manage')) {
         'ip_whitelisted' => 'Account whitelisted', 'ip_unwhitelisted' => 'Whitelist removed',
     ];
 }
-$action = isset($actions[query('action')]) ? query('action') : '';
+handle_post(function (string $action) {
+    require_permission('logs.clear');
+    if ($action !== 'clear') throw new UserError('Unknown action.');
+    logs_clear();
+}, 'logs.php');
+
+$action = isset($actions[query('action')]) || isset($groups[query('action')]) ? query('action') : '';
 $date = fn(string $v) => preg_match('/^\d{4}-\d{2}-\d{2}$/', $v) ? $v : '';
 $from = $date(query('from'));
 $to   = $date(query('to'));
 
-$allowed = $action !== '' ? [$action] : array_keys($actions);
+$allowed = $action === '' ? array_keys($actions) : (isset($groups[$action]) ? array_values(array_intersect($groups[$action][1], array_keys($actions))) : [$action]);
 $where  = ['l.action IN (' . implode(',', array_fill(0, count($allowed), '?')) . ')'];
 $params = $allowed;
 if ($from !== '') { $where[] = 'l.created_at >= ?'; $params[] = $from; }
@@ -42,6 +52,7 @@ page_start('Logs', 'logs');
 ?>
 <form method="get" class="card filters">
   <label>Action<select name="action" data-autosubmit><option value="">All actions</option>
+    <?php foreach ($groups as $k => [$gl]): ?><option value="<?= $k ?>"<?= $k === $action ? ' selected' : '' ?>><?= e($gl) ?></option><?php endforeach; ?>
     <?php foreach ($actions as $k => $v): ?><option value="<?= $k ?>"<?= $k === $action ? ' selected' : '' ?>><?= $v ?></option><?php endforeach; ?>
   </select></label>
   <label>From<input type="date" name="from" value="<?= e($from) ?>" data-autosubmit></label>
@@ -49,7 +60,8 @@ page_start('Logs', 'logs');
   <a class="btn" href="logs.php">Clear</a>
 </form>
 <section class="card" data-table>
-  <div class="toolbar"><input type="search" placeholder="Search logs…" aria-label="Search logs" data-search><span class="muted small">Newest 1,000 entries</span></div>
+  <div class="toolbar"><input type="search" placeholder="Search logs…" aria-label="Search logs" data-search><span class="muted small">Newest 1,000 entries</span>
+    <?php if (can('logs.clear')): ?><button class="btn danger" data-open="d-clear" data-label="" data-range="7">Clear logs…</button><?php endif; ?></div>
   <div class="scroll">
   <table>
     <thead><tr><th data-sort>Date</th><th data-sort>By</th><th data-sort>Action</th><th data-sort>Item</th><th data-sort class="num">Change</th><th data-sort class="num">Stock after</th><th>Details</th></tr></thead>
@@ -71,4 +83,18 @@ page_start('Logs', 'logs');
   <?php if (!$rows): ?><p class="empty">No log entries match.</p><?php endif; ?>
   <div class="pager" data-pager></div>
 </section>
-<?php page_end();
+<?php
+if (can('logs.clear')) {
+    dialog_start('d-clear', 'Clear logs', 'clear'); ?>
+    <p>Permanently deletes log entries. This cannot be undone. A record of who cleared them, and when, is kept.</p>
+    <label>What to clear<select name="range">
+      <option value="today">Today</option>
+      <option value="7">Last 7 days</option>
+      <option value="30">Last 30 days</option>
+      <option value="all">Clear all</option>
+    </select></label>
+    <p class="muted small">"Last 7 days" removes entries from the past 7 days and keeps older ones.</p>
+    <label>Your password<input type="password" name="password" required autocomplete="current-password" placeholder="Confirm with your password"></label>
+    <?php dialog_end('Clear logs', 'danger');
+}
+page_end();

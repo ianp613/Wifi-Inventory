@@ -108,6 +108,7 @@ const PERMISSIONS = [
     'item.archive'   => ['administrator'],
     'reports.view'   => ['administrator', 'supervisor'],
     'logs.view'      => ['administrator', 'supervisor'],
+    'logs.clear'     => ['administrator'],                 // delete log entries (password required)
     'users.manage'   => ['administrator'],                 // add, edit, reset password
     'settings.manage' => ['administrator'],                // Settings > IP Access Filter
     'equipment.edit'        => ['administrator', 'supervisor'],   // add and edit equipment
