@@ -246,11 +246,36 @@ function ip_exempt(int $userId): bool
     return (bool) ipf_run('SELECT 1 FROM inv_ip_exempt WHERE user_id = ?', [$userId])->fetchColumn();
 }
 
-/** Does a rule in the list cover this visitor, by their local address (192.168.x.x, 127.0.0.1) or their public IP? */
+/** Does any rule in $rules cover $ip? */
+function ip_in_rules(?string $ip, array $rules): bool
+{
+    if ($ip === null) return false;
+    foreach ($rules as $rule) if (ip_matches($ip, $rule)) return true;
+    return false;
+}
+
+/**
+ * Is this visitor covered by the allow list? Both checks must pass, public first:
+ *  1. PUBLIC rules (203.177.127.150, 203.0.113.0/24): the visitor's public IP must match one.
+ *  2. LOCAL rules (192.168.1.0/24, 127.0.0.1): the visitor's local address must match one.
+ * A check only applies when the list has rules of that kind. A visitor whose address is already public
+ * (for example through Cloudflare) has no separate local address, so only the public check applies to them.
+ */
 function ip_rule_allows(?string $public = null): bool
 {
-    if (ip_allowed(local_ip())) return true;          // cheap, and needs no internet lookup
-    return ip_allowed($public ?? client_ip());        // the public IP is looked up only when it matters
+    $pubRules = $locRules = [];
+    foreach (ipf_run('SELECT rule FROM inv_ip_allow')->fetchAll(PDO::FETCH_COLUMN) as $rule) {
+        if (is_public_ip(explode('/', $rule)[0])) $pubRules[] = $rule; else $locRules[] = $rule;
+    }
+    if (!$pubRules && !$locRules) return false;
+
+    $local = local_ip();
+    $localIsPrivate = !is_public_ip($local);
+    if (!$pubRules && !$localIsPrivate) return false;       // only local rules, and this visitor is not on a local network
+
+    if ($pubRules && !ip_in_rules($public ?? client_ip(), $pubRules)) return false;   // 1. public IP first
+    if ($locRules && $localIsPrivate && !ip_in_rules($local, $locRules)) return false; // 2. then the local address
+    return true;
 }
 
 /** May this account use the system from this connection right now? */
