@@ -10,6 +10,8 @@ handle_post(function (string $action) {
         case 'remove':   ip_rule_delete((int) post('id'));                break;
         case 'exempt':   ip_exempt_set((int) post('id'), true);           break;
         case 'unexempt': ip_exempt_set((int) post('id'), false);          break;
+        case 'trust':    proxy_trust('trust', post('addr'));              break;
+        case 'untrust':  proxy_trust('untrust', post('addr'));            break;
         default: throw new UserError('Unknown action.');
     }
 }, 'ip_filter.php');
@@ -37,15 +39,30 @@ page_start('IP Access Filter', 'settings-ip');
     <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="<?= $on ? 'off' : 'on' ?>">
       <button class="btn <?= $on ? 'danger' : 'primary' ?>"><?= $on ? 'Turn off' : 'Turn on' ?></button></form>
   </div>
+  <?php $how = client_source(); ?>
+  <?php if ($how === 'untrusted'): ?>
+  <div class="notice warn" style="margin:12px 0 0">
+    <strong>Visitor addresses are not trusted yet.</strong>
+    <p class="small" style="margin:6px 0">Requests reach the server through <strong class="mono"><?= e($_SERVER['REMOTE_ADDR'] ?? '') ?></strong>, which passes on visitor addresses
+      (<?= e(implode(', ', array_filter([isset($_SERVER['HTTP_CF_CONNECTING_IP']) ? 'CF-Connecting-IP ' . $_SERVER['HTTP_CF_CONNECTING_IP'] : '', isset($_SERVER['HTTP_X_FORWARDED_FOR']) ? 'X-Forwarded-For ' . $_SERVER['HTTP_X_FORWARDED_FOR'] : '']))) ?>),
+      but is not a trusted proxy. Until it is trusted, the real address of each visitor is unknown, so accounts that are not whitelisted are <strong>blocked</strong>.</p>
+    <p class="small" style="margin:6px 0">If <span class="mono"><?= e($_SERVER['REMOTE_ADDR'] ?? '') ?></span> is your Cloudflare tunnel (cloudflared) or reverse proxy, trust it:</p>
+    <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="trust"><input type="hidden" name="addr" value="<?= e($_SERVER['REMOTE_ADDR'] ?? '') ?>">
+      <button class="btn primary">Trust <?= e($_SERVER['REMOTE_ADDR'] ?? '') ?></button></form>
+  </div>
+  <?php endif; ?>
   <p class="small" style="margin:12px 0 0">
-  <?php if ($ip === null): ?>
+  <?php if ($how === 'untrusted'): ?>
+    <span class="err">Your public IP address cannot be known until the proxy above is trusted.</span>
+  <?php elseif ($ip === null): ?>
     <span class="err">Your public IP address could not be detected.</span> The server needs internet access to look it up (see PUBLIC_IP_SERVICES in app/config.php).
   <?php else: ?>
     Your public IP address: <strong class="mono"><?= e($ip) ?></strong>
     — <?= $mineExempt ? 'your account is whitelisted' : ($mineAllowed ? 'authorized' : '<span class="err">not authorized</span>') ?>.
     <?php if ($ip !== $local): ?><span class="muted">(Your address as the server sees it: <?= e($local) ?>.)</span><?php endif; ?>
   <?php endif; ?></p>
-  <?php $how = client_source(); $notes = [
+  <?php $notes = [
+      'untrusted'  => 'Visitor addresses passed on by the proxy are being ignored until you trust it.',
       'cloudflare' => 'Detected through Cloudflare (the visitor address Cloudflare passes on).',
       'proxy'      => 'Detected from the address your reverse proxy or tunnel passes on.',
       'direct'     => 'Detected from a direct connection to the server.',
@@ -58,6 +75,12 @@ page_start('IP Access Filter', 'settings-ip');
     <?php endforeach; ?>
     </tbody></table>
   </details>
+  <?php if ($stored = array_filter(array_map('trim', explode(',', setting_get('trusted_proxies'))))): ?>
+  <p class="small" style="margin:10px 0 4px"><strong>Trusted tunnel / proxy addresses</strong></p>
+  <?php foreach ($stored as $addr): ?>
+    <form method="post" class="small" style="display:flex;gap:10px;align-items:center;margin:4px 0"><?= csrf_field() ?><input type="hidden" name="action" value="untrust"><input type="hidden" name="addr" value="<?= e($addr) ?>">
+      <span class="mono"><?= e($addr) ?></span><button class="btn small">Stop trusting</button></form>
+  <?php endforeach; endif; ?>
 </section>
 
 <section class="card compact" data-table>

@@ -7,8 +7,9 @@ const APP_COPYRIGHT  = 'Copyright © 2025 Wifi Team | Paul Ian Dumdum';
 const IDLE_MINUTES = 30;   // sign out after this long idle
 const APP_TIMEZONE = 'Asia/Manila';
 const MIN_PASSWORD = 8;
-// Only if the site sits behind a reverse proxy or load balancer: its address(es), so the real visitor IP can be read
-// from X-Forwarded-For. Leave empty otherwise (a visitor could fake that header).
+// Only if the site sits behind a reverse proxy, tunnel or load balancer on ANOTHER machine: its address(es), so the real
+// visitor IP can be read from the headers it adds. You can also do this with one click on Settings > IP Access Filter.
+// Leave empty otherwise (a visitor could fake those headers).
 const TRUSTED_PROXIES = [];
 // Where the server asks "what is my public IP?" when a visitor connects from inside the network (localhost or a
 // 192.168.x.x / 10.x.x.x address). The answer is the public IP everyone in that network shares, the same one

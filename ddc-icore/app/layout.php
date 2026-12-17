@@ -3,7 +3,7 @@
 function asset(string $path): string
 {
     $f = __DIR__ . '/../public/' . $path;
-    return $path . (is_file($f) ? '?v=' . filemtime($f) : '');
+    return $path . (is_file($f) ? '?v=' . substr(md5_file($f), 0, 10) : '');   // changes whenever the file's content changes, so browsers never keep an old copy
 }
 
 function head_html(string $title): void

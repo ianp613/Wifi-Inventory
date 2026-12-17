@@ -29,9 +29,11 @@ handle_post(function () {
     if (!connection_authorized($user, $ip)) {   // note: with the filter off this is always true
         log_signin($user, 'login_blocked', 'Blocked: unauthorized connection from ' . ip_label($ip));
         $where = ip_label($ip);
-        flash($ip === null
+        flash(client_source() === 'untrusted'
+            ? 'The server cannot confirm where this connection comes from, because the tunnel or proxy it passes through is not trusted yet. This attempt has been logged. Ask the administrator.'
+            : ($ip === null
             ? 'The system could not detect your public IP address (it may have no internet access), so this sign-in cannot be verified. This attempt has been logged. Ask the administrator.'
-            : "You tried to sign in from $where, which is not an authorized connection for your account. This attempt has been logged. Please sign in from your authorized network or ask the administrator.", 'blocked');
+            : "You tried to sign in from $where, which is not an authorized connection for your account. This attempt has been logged. Please sign in from your authorized network or ask the administrator."), 'blocked');
         return;
     }
     db_modify('inv_users', (int) $user['id'], ['failed_attempts' => 0, 'locked_until' => null]);

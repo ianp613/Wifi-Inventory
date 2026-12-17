@@ -2,3 +2,10 @@
     Require all denied
 </FilesMatch>
 Options -Indexes
+
+# Always check for a newer copy of the styles and scripts (they are also versioned by content in the page).
+<IfModule mod_headers.c>
+    <FilesMatch "\.(css|js)$">
+        Header set Cache-Control "no-cache, must-revalidate"
+    </FilesMatch>
+</IfModule>

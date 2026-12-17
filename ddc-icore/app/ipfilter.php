@@ -111,20 +111,31 @@ function public_ip_cached(): ?string
 }
 
 /**
- * Works out who is really connecting. Returns [address, how].
+ * Works out who is really connecting. Returns [address, how]. how = cloudflare, proxy, direct or untrusted (see below).
  *  - From a Cloudflare edge address: the CF-Connecting-IP header (how = "cloudflare").
  *  - From this server itself (a tunnel such as cloudflared, or nginx/Apache in front) or a proxy in TRUSTED_PROXIES:
  *    CF-Connecting-IP, X-Real-IP or X-Forwarded-For (how = "proxy").
  *  - Anything else: the connecting address itself. Those headers are ignored, because anyone can type them.
  * $server is $_SERVER (a parameter so it can be tested).
  */
+/** Addresses allowed to tell us the visitor's address: TRUSTED_PROXIES in app/config.php plus the ones an administrator trusted on the IP Access Filter page. */
+function trusted_proxy_list(): array
+{
+    static $list = null;
+    if ($list === null) {
+        $stored = array_filter(array_map('trim', explode(',', setting_get('trusted_proxies'))), fn ($a) => filter_var($a, FILTER_VALIDATE_IP));
+        $list = array_values(array_unique(array_merge(TRUSTED_PROXIES, $stored)));
+    }
+    return $list;
+}
+
 function resolve_client(array $server): array
 {
     $remote = (string) ($server['REMOTE_ADDR'] ?? '');
     $cf  = trim((string) ($server['HTTP_CF_CONNECTING_IP'] ?? ''));
     $xri = trim((string) ($server['HTTP_X_REAL_IP'] ?? ''));
     $xff = (string) ($server['HTTP_X_FORWARDED_FOR'] ?? '');
-    $trusted = array_merge(['127.0.0.1', '::1'], TRUSTED_PROXIES);
+    $trusted = array_merge(['127.0.0.1', '::1'], trusted_proxy_list());
 
     foreach (CLOUDFLARE_RANGES as $range) {
         if (ip_matches($remote, $range)) {
@@ -136,6 +147,9 @@ function resolve_client(array $server): array
         $p = pick_client_ip($remote, $xff, $trusted);
         if ($p !== $remote) return [$p, 'proxy'];
     }
+    // An inside address (a tunnel or proxy on another machine, like 192.168.33.222) that passes visitor headers but is
+    // not trusted: those headers cannot be believed, and the visitor is certainly not the server. Fail closed.
+    if (!is_public_ip($remote) && ($cf !== '' || $xri !== '' || $xff !== '')) return [$remote, 'untrusted'];
     return [$remote, 'direct'];
 }
 
@@ -167,6 +181,7 @@ function client_ip(bool $fresh = false): ?string
     $key = (int) $fresh;
     if (array_key_exists($key, $memo)) return $memo[$key];
     $ip = local_ip();
+    if (client_source() === 'untrusted') return $memo[$key] = null;   // never guess: the server's own public IP is not the visitor's
     return $memo[$key] = is_public_ip($ip) ? $ip : server_public_ip($fresh);
 }
 
@@ -289,7 +304,7 @@ function ip_label(?string $public = null): string
 {
     $local = local_ip();
     // With the filter off nothing depends on the public IP, so never wait for the internet just to write a log line.
-    $public ??= is_public_ip($local) ? $local : (ip_filter_enabled() ? client_ip() : public_ip_cached());
+    $public ??= is_public_ip($local) ? $local : (client_source() === 'untrusted' ? null : (ip_filter_enabled() ? client_ip() : public_ip_cached()));
     if ($public === null) return "unknown public IP (local $local)";
     return $public === $local ? $public : "$public (local $local)";
 }
@@ -349,6 +364,26 @@ function ip_rule_delete(int $id): void
         log_action('ip_removed', "Removed {$row['rule']}" . ($row['label'] !== '' ? " ({$row['label']})" : ''));
     });
     flash('Address removed.');
+}
+
+/** Trust (or stop trusting) the address your tunnel or reverse proxy connects from, so the visitor addresses it passes on are believed. */
+function proxy_trust(string $action, string $addr): void
+{
+    if (!filter_var($addr, FILTER_VALIDATE_IP)) throw new UserError('That is not a valid address.');
+    $now = array_values(array_filter(array_map('trim', explode(',', setting_get('trusted_proxies')))));
+    if ($action === 'trust') {
+        if (client_source() !== 'untrusted' || $addr !== ($_SERVER['REMOTE_ADDR'] ?? '')) throw new UserError('Only the address you are connecting through right now can be trusted from here.');
+        if (!in_array($addr, $now, true)) $now[] = $addr;
+        setting_set('trusted_proxies', implode(',', $now));
+        log_action('proxy_trusted', "Trusted $addr as the tunnel / reverse proxy that passes on visitor addresses");
+        flash("$addr is now trusted. Visitor addresses passed on by it are used.");
+    } else {
+        $me = current_user();
+        if ($addr === ($_SERVER['REMOTE_ADDR'] ?? '') && !ip_exempt((int) $me['id'])) throw new UserError('You are connecting through this address. Whitelist your account first, or you would be locked out.');
+        setting_set('trusted_proxies', implode(',', array_diff($now, [$addr])));
+        log_action('proxy_untrusted', "Stopped trusting $addr as a tunnel / reverse proxy");
+        flash("$addr is no longer trusted.");
+    }
 }
 
 function ip_exempt_set(int $userId, bool $on): void

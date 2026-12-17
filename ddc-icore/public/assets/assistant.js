@@ -122,7 +122,7 @@
       input.focus();
     } else {
       panel.classList.add('closing');            // play the closing animation, then hide it
-      closer = setTimeout(() => { panel.hidden = true; panel.classList.remove('closing'); }, calm.matches ? 0 : 190);
+      closer = setTimeout(() => { panel.hidden = true; panel.classList.remove('closing'); }, calm.matches ? 160 : 190);
     }
   }
   toggle.addEventListener('click', () => open(panel.hidden || panel.classList.contains('closing')));

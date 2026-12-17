@@ -155,3 +155,13 @@ forgotten password, wrong password or locked account, unauthorized connection, n
 It is a fixed list of answers in `public/assets/assistant.js`: it never contacts the server or the database, so it
 cannot see or share any data, and it refuses requests for passwords, user lists or database content. To add or change
 an answer, edit the `topics` list at the top of that file.
+
+### Tunnel or proxy on another machine
+
+If a Cloudflare tunnel (cloudflared) or reverse proxy runs on a different machine or container than the site, the
+server sees every visitor as that machine's inside address (for example 192.168.33.222) and only learns the real
+visitor from the `CF-Connecting-IP` / `X-Forwarded-For` headers. Anyone can type those headers, so they are believed
+only from a trusted address. Until the address is trusted, the filter fails closed: the real visitor is unknown and
+accounts that are not whitelisted cannot sign in. A whitelisted administrator opens Settings > IP Access Filter and
+clicks "Trust <address>" (or lists it in `TRUSTED_PROXIES` in `app/config.php`). From then on the logs and the
+rules use the real visitor address.

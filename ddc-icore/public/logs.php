@@ -24,6 +24,7 @@ if (can('users.manage')) {
         'login' => 'Signed in', 'login_blocked' => 'Sign-in blocked (IP)', 'login_failed' => 'Failed sign-in',
         'ipfilter_on' => 'IP filter on', 'ipfilter_off' => 'IP filter off', 'ip_added' => 'IP authorized', 'ip_removed' => 'IP removed',
         'ip_whitelisted' => 'Account whitelisted', 'ip_unwhitelisted' => 'Whitelist removed',
+        'proxy_trusted' => 'Proxy trusted', 'proxy_untrusted' => 'Proxy trust removed',
     ];
 }
 $actions = $tab === 'system' ? $system : $consumable;
