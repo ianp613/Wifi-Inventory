@@ -101,15 +101,12 @@ A non-whitelisted person who uses the right password from an unauthorized addres
 warning popup and the attempt is logged. Sign-ins, blocked and failed attempts, and every change to the
 filter appear in Logs (administrator only), with the IP address.
 
-* The public IP is always checked first (the one whatismyipaddress.com shows; looked up through `PUBLIC_IP_SERVICES`,
-  cached 10 minutes) and must match a public rule. Only then is the local address checked: if the list has local
-  rules (192.168.x.x, 10.x.x.x, 127.0.0.1) and the visitor is on a local network, their local address must match one too.
-  A list with only local rules allows nobody. A visitor who arrives with a public address (for example through
-  Cloudflare) has no separate local address, so only the public check applies.
-* Rules can be a single address (203.177.127.150, 127.0.0.1) or a range (203.0.113.0/24, 192.168.1.0/24, 10.0.0.0/8).
+* Only the visitor's PUBLIC IP is checked (the one whatismyipaddress.com shows; looked up through `PUBLIC_IP_SERVICES`,
+  cached 10 minutes, when the visitor reaches the server from inside its network). Local addresses (192.168.x.x,
+  10.x.x.x, 127.0.0.1) are never used for blocking and cannot be added as rules. A visitor who arrives with a public
+  address (for example through Cloudflare) is checked by that address.
+* Rules can be a single public address (203.177.127.150) or a range (203.0.113.0/24).
   IPv6 works too. Ranges wider than IPv4 /8 (IPv6 /16), `0.0.0.0` and multicast are refused.
-* Behind a tunnel or proxy on the same machine, a visitor on your LAN shows up with their local address only if the
-  proxy forwards it; otherwise the public-IP rule is the one that applies.
 * The filter is checked on every page, not only at sign-in: removing an address or a whitelist signs the
   affected people out on their next click.
 * The system refuses a change that would lock the administrator who is making it out.

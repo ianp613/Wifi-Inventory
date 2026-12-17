@@ -57,6 +57,16 @@ function pick_client_ip(string $remote, string $forwarded, array $trusted): stri
     return $remote;
 }
 
+/**
+ * An address that belongs to Cloudflare itself (its servers, its DNS resolver 1.1.1.1, WARP). It is never the address of a
+ * visitor: it is only the middleman, so it must not be accepted as someone's public IP or be put in the allow list.
+ */
+function is_cloudflare_ip(string $ip): bool
+{
+    foreach (CLOUDFLARE_RANGES as $range) if (ip_matches($ip, $range)) return true;
+    return in_array($ip, ['1.1.1.1', '1.0.0.1', '2606:4700:4700::1111', '2606:4700:4700::1001'], true);
+}
+
 /** A routable internet address: not private, loopback, link-local, reserved or carrier-grade NAT (100.64.0.0/10). */
 function is_public_ip(string $ip): bool
 {
@@ -78,7 +88,7 @@ function lookup_public_ip(): ?string
             $body = @file_get_contents($url, false, stream_context_create(['http' => ['timeout' => 3]]));
         }
         $ip = is_string($body) ? trim($body) : '';
-        if (is_public_ip($ip)) return $ip;
+        if (is_public_ip($ip) && !is_cloudflare_ip($ip)) return $ip;   // behind Cloudflare WARP the answer would be Cloudflare's, not yours
     }
     return null;
 }
@@ -137,19 +147,24 @@ function resolve_client(array $server): array
     $xff = (string) ($server['HTTP_X_FORWARDED_FOR'] ?? '');
     $trusted = array_merge(['127.0.0.1', '::1'], trusted_proxy_list());
 
-    foreach (CLOUDFLARE_RANGES as $range) {
-        if (ip_matches($remote, $range)) {
-            return filter_var($cf, FILTER_VALIDATE_IP) ? [$cf, 'cloudflare'] : [$remote, 'direct'];
-        }
+    $usable = fn (string $h): bool => filter_var($h, FILTER_VALIDATE_IP) && !is_cloudflare_ip($h);   // a Cloudflare address is never the visitor
+    $headers = ($cf !== '' || $xri !== '' || $xff !== '');
+
+    if (is_cloudflare_ip($remote)) {
+        // Straight from a Cloudflare server: only its CF-Connecting-IP header tells who the visitor is. If it is missing,
+        // the only address we have is Cloudflare's own, which must never be taken for the visitor.
+        return $usable($cf) ? [$cf, 'cloudflare'] : [$remote, 'untrusted'];
     }
     if (in_array($remote, $trusted, true)) {
-        foreach ([$cf, $xri] as $h) if (filter_var($h, FILTER_VALIDATE_IP)) return [$h, 'proxy'];
-        $p = pick_client_ip($remote, $xff, $trusted);
+        foreach ([$cf, $xri] as $h) if ($usable($h)) return [$h, 'proxy'];
+        $chain = implode(',', array_filter(array_map('trim', explode(',', $xff)), $usable));
+        $p = pick_client_ip($remote, $chain, $trusted);
         if ($p !== $remote) return [$p, 'proxy'];
+        if ($headers) return [$remote, 'untrusted'];   // headers were sent, but none names a real visitor
     }
     // An inside address (a tunnel or proxy on another machine, like 192.168.33.222) that passes visitor headers but is
     // not trusted: those headers cannot be believed, and the visitor is certainly not the server. Fail closed.
-    if (!is_public_ip($remote) && ($cf !== '' || $xri !== '' || $xff !== '')) return [$remote, 'untrusted'];
+    if (!is_public_ip($remote) && $headers) return [$remote, 'untrusted'];
     return [$remote, 'direct'];
 }
 
@@ -182,7 +197,8 @@ function client_ip(bool $fresh = false): ?string
     if (array_key_exists($key, $memo)) return $memo[$key];
     $ip = local_ip();
     if (client_source() === 'untrusted') return $memo[$key] = null;   // never guess: the server's own public IP is not the visitor's
-    return $memo[$key] = is_public_ip($ip) ? $ip : server_public_ip($fresh);
+    $found = is_public_ip($ip) ? $ip : server_public_ip($fresh);
+    return $memo[$key] = ($found !== null && is_cloudflare_ip($found)) ? null : $found;
 }
 
 /* ---------- rules ---------- */
@@ -203,8 +219,9 @@ function ip_rule_normalize(string $in): string
     if ($bits !== null && ($bits < 0 || $bits > $max)) throw new UserError("The range must be 0 to $max for that kind of address.");
     if ($bits === 0) throw new UserError('A /0 range would allow every address. Use a smaller range.');
     $ip = inet_ntop($bin);
-    if ($ip === '0.0.0.0' || $ip === '::' || ip_matches($ip, '224.0.0.0/4') || ip_matches($ip, 'ff00::/8') || $ip === '255.255.255.255') {
-        throw new UserError('That address cannot be used. Enter a device or network address, like 203.177.127.150 or 192.168.1.0/24.');
+    if (is_cloudflare_ip($ip)) throw new UserError("$ip belongs to Cloudflare (its proxy or DNS network), not to your office. It is never the address of a visitor, so it cannot be authorized. Use your own public IP, the one whatismyipaddress.com shows.");
+    if (!is_public_ip($ip)) {
+        throw new UserError("$ip is not a public IP address. Only public IP addresses can be used, the one whatismyipaddress.com shows for your network. Local addresses such as 192.168.x.x, 10.x.x.x or 127.0.0.1 cannot be used.");
     }
     if ($bits !== null && $bits < (strlen($bin) === 4 ? 8 : 16)) throw new UserError('That range is too wide. Use a smaller range (IPv4 /8 or narrower).');
     return ($bits === null || $bits === $max) ? $ip : "$ip/$bits";
@@ -249,7 +266,7 @@ function ip_filter_enabled(): bool
 
 function ip_allowed(?string $ip): bool
 {
-    if ($ip === null) return false;
+    if ($ip === null || !is_public_ip($ip) || is_cloudflare_ip($ip)) return false;   // only public addresses are ever checked
     foreach (ipf_run('SELECT rule FROM inv_ip_allow')->fetchAll(PDO::FETCH_COLUMN) as $rule) {
         if (ip_matches($ip, $rule)) return true;
     }
@@ -261,35 +278,13 @@ function ip_exempt(int $userId): bool
     return (bool) ipf_run('SELECT 1 FROM inv_ip_exempt WHERE user_id = ?', [$userId])->fetchColumn();
 }
 
-/** Does any rule in $rules cover $ip? */
-function ip_in_rules(?string $ip, array $rules): bool
-{
-    if ($ip === null) return false;
-    foreach ($rules as $rule) if (ip_matches($ip, $rule)) return true;
-    return false;
-}
-
 /**
- * Is this visitor covered by the allow list? The public IP is ALWAYS required to be allowed, and only then is the
- * local address looked at:
- *  1. The visitor's public IP must match a PUBLIC rule (203.177.127.150, 203.0.113.0/24). No public match = blocked,
- *     whatever the local address is. A list with only local rules therefore allows nobody.
- *  2. Then, if the list has LOCAL rules (192.168.1.0/24, 127.0.0.1) and the visitor is on a local network, their
- *     local address must match one of them too, so it narrows down which devices of an allowed network may sign in.
- * A visitor whose address is already public (for example through Cloudflare) has no separate local address,
- * so for them only step 1 applies.
+ * Is this visitor's PUBLIC IP (the one whatismyipaddress.com shows) covered by a rule in the allow list?
+ * Only the public IP is checked. The visitor's local address (192.168.x.x and the like) plays no part.
  */
 function ip_rule_allows(?string $public = null): bool
 {
-    $pubRules = $locRules = [];
-    foreach (ipf_run('SELECT rule FROM inv_ip_allow')->fetchAll(PDO::FETCH_COLUMN) as $rule) {
-        if (is_public_ip(explode('/', $rule)[0])) $pubRules[] = $rule; else $locRules[] = $rule;
-    }
-    if (!$pubRules) return false;                                                     // no public rule: nobody is authorized
-    if (!ip_in_rules($public ?? client_ip(), $pubRules)) return false;                // 1. public IP first
-    $local = local_ip();
-    if ($locRules && !is_public_ip($local) && !ip_in_rules($local, $locRules)) return false;  // 2. then the local address
-    return true;
+    return ip_allowed($public ?? client_ip());
 }
 
 /** May this account use the system from this connection right now? */
@@ -372,6 +367,7 @@ function proxy_trust(string $action, string $addr): void
     if (!filter_var($addr, FILTER_VALIDATE_IP)) throw new UserError('That is not a valid address.');
     $now = array_values(array_filter(array_map('trim', explode(',', setting_get('trusted_proxies')))));
     if ($action === 'trust') {
+        if (is_cloudflare_ip($addr)) throw new UserError('That is a Cloudflare address. It cannot be trusted as your tunnel.');
         if (client_source() !== 'untrusted' || $addr !== ($_SERVER['REMOTE_ADDR'] ?? '')) throw new UserError('Only the address you are connecting through right now can be trusted from here.');
         if (!in_array($addr, $now, true)) $now[] = $addr;
         setting_set('trusted_proxies', implode(',', $now));
