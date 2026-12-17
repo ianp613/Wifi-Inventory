@@ -243,9 +243,9 @@ document.querySelectorAll('[data-table]').forEach((box) => {
     render();
   }));
 
-  document.addEventListener('contextmenu', (event) => {
-    event.preventDefault();
-  });
+  // document.addEventListener('contextmenu', (event) => {
+  //   event.preventDefault();
+  // });
   render();
 });
 

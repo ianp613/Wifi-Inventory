@@ -72,6 +72,11 @@ head_html('Sign in'); ?>
   <button class="login-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h4a2 2 0 012 2v14a2 2 0 01-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg> <span>Sign in</span></button>
   <button type="button" class="forgot" data-info="Please ask your system administrator to reset your password.">Forgot password?</button>
   <p class="system"><?= e(APP_SUBTITLE) ?> v<?= e(APP_VERSION) ?></p>
+  <p class="system">
+    <a href="https://203.177.127.134:23945/auth/login" target="blank" class="badge warn" style="text-decoration: none; margin-bottom: 8px;">LEYTE PRISM v1.5</a><br>
+    <a href="https://203.177.127.155:24646/login" target="blank" class="badge warn" style="text-decoration: none; margin-bottom: 8px;">LEYTE ITTMS</a><br>
+    <a href="../unifi-console/index.php" target="blank" class="badge warn" style="text-decoration: none; margin-bottom: 8px;">UNIFI MAC CONSOLE</a>
+  </p>
 </form>
 <div class="asst" data-assistant data-app="<?= e(APP_NAME) ?>" data-idle="<?= (int) IDLE_MINUTES ?>" data-minpw="<?= (int) MIN_PASSWORD ?>">
   <section class="asst-panel" data-panel hidden aria-label="Sign-in assistant">
