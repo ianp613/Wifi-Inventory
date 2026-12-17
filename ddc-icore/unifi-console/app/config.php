@@ -1,6 +1,6 @@
 <?php
-const APP_NAME     = 'DDC ICORE';
-const APP_SUBTITLE = 'UniFi MAC & Voucher Console';
+const APP_NAME     = 'DDC ICORE | Unifi Network Console';
+const APP_SUBTITLE = 'UniFi Network Console';
 const APP_VERSION  = '1.0';
 const APP_TIMEZONE = 'Asia/Manila';
 const IDLE_MINUTES = 30;   // sign out after this long without activity
