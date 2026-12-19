@@ -62,6 +62,7 @@ CREATE TABLE IF NOT EXISTS vouchers (
   present INTEGER NOT NULL DEFAULT 1,
   note TEXT NOT NULL DEFAULT '',
   created_ctrl INTEGER NOT NULL DEFAULT 0,
+  limited INTEGER NOT NULL DEFAULT 0,
   assigned_at TEXT,
   assigned_uid INTEGER,
   assigned_name TEXT,
@@ -99,6 +100,8 @@ function lite(): PDO
     $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
     $pdo->exec('PRAGMA busy_timeout = 30000; PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;');
     $pdo->exec(SCHEMA);   // every statement is IF NOT EXISTS
+    $cols = array_column($pdo->query('PRAGMA table_info(vouchers)')->fetchAll(), 'name');
+    if (!in_array('limited', $cols, true)) $pdo->exec('ALTER TABLE vouchers ADD COLUMN limited INTEGER NOT NULL DEFAULT 0');   // older installs
     return $pdo;
 }
 
@@ -173,6 +176,24 @@ function log_action(string $action, ?array $net = null, string $ssid = '', strin
     );
 }
 
+/** Administrator clears logs after confirming their own password. The record of the clearing itself is always kept. */
+function logs_clear(string $range, string $password): void
+{
+    require_permission('logs.clear');
+    if (!isset(LOG_CLEAR_RANGES[$range])) throw new UserError('Choose what to clear.');
+    $me = current_user();
+    if ($password === '' || !password_verify($password, (string) $me['password'])) {
+        log_action('logs_clear_failed', null, '', '', '', 'Wrong password while trying to clear logs (' . LOG_CLEAR_RANGES[$range][0] . ')');
+        throw new UserError('Wrong password. Logs were not cleared.');
+    }
+    [$label, $days] = LOG_CLEAR_RANGES[$range];
+    $keep = "action NOT IN ('logs_cleared','logs_clear_failed')";
+    if ($days === null) $n = lite_run("DELETE FROM logs WHERE $keep")->rowCount();
+    else $n = lite_run("DELETE FROM logs WHERE $keep AND created_at >= ?", [date('Y-m-d 00:00:00', strtotime("-$days days"))])->rowCount();
+    log_action('logs_cleared', null, '', '', '', "$label cleared ($n entries removed)");
+    flash("$label cleared ($n entries).");
+}
+
 /* ---------- talking to a controller ---------- */
 
 function with_client(array $net, callable $fn)
@@ -230,12 +251,13 @@ function store_vouchers(int $netId, array $list): void
         $used = (int) ($v['used'] ?? 0);
         $status = (string) ($v['status'] ?? '');
         lite_run(
-            'INSERT INTO vouchers (network_id, ctrl_id, code, duration, quota, used, status, valid, present, note, created_ctrl)
-             VALUES (?,?,?,?,?,?,?,?,1,?,?)
+            'INSERT INTO vouchers (network_id, ctrl_id, code, duration, quota, used, status, valid, present, note, created_ctrl, limited)
+             VALUES (?,?,?,?,?,?,?,?,1,?,?,?)
              ON CONFLICT (network_id, ctrl_id) DO UPDATE SET code = excluded.code, duration = excluded.duration, quota = excluded.quota,
-               used = excluded.used, status = excluded.status, valid = excluded.valid, present = 1, note = excluded.note, created_ctrl = excluded.created_ctrl',
+               used = excluded.used, status = excluded.status, valid = excluded.valid, present = 1, note = excluded.note, created_ctrl = excluded.created_ctrl, limited = excluded.limited',
             [$netId, (string) $v['_id'], preg_replace('/\D/', '', (string) $v['code']), (int) ($v['duration'] ?? 0), (int) ($v['quota'] ?? 1), $used, $status,
-             ($used === 0 && !preg_match('/^(USED|EXPIRED)/i', $status)) ? 1 : 0, mb_substr((string) ($v['note'] ?? ''), 0, 200), (int) ($v['create_time'] ?? 0)]
+             ($used === 0 && !preg_match('/^(USED|EXPIRED)/i', $status)) ? 1 : 0, mb_substr((string) ($v['note'] ?? ''), 0, 200), (int) ($v['create_time'] ?? 0),
+             ((int) ($v['qos_usage_quota'] ?? 0) > 0 || (int) ($v['qos_rate_max_down'] ?? 0) > 0 || (int) ($v['qos_rate_max_up'] ?? 0) > 0) ? 1 : 0]
         );
     }
 }
@@ -485,7 +507,7 @@ function voucher_request(): void
         if (!$ssids) throw new UserError('This network has no SSID with a voucher portal.');
         store_vouchers($netId, with_client($net, fn(UnifiClient $c) => $c->vouchers()));   // fresh list, so a voucher used elsewhere is never handed out
         $v = lite_run(
-            'SELECT * FROM vouchers WHERE network_id = ? AND present = 1 AND valid = 1 AND assigned_at IS NULL ORDER BY created_ctrl, id LIMIT 1', [$netId]
+            'SELECT * FROM vouchers WHERE network_id = ? AND present = 1 AND valid = 1 AND quota = 1 AND limited = 0 AND assigned_at IS NULL ORDER BY created_ctrl, id LIMIT 1', [$netId]
         )->fetch();
         if (!$v) throw new UserError("No vouchers are left for {$net['name']}. Ask an administrator or supervisor to generate more.");
         lite_run(
@@ -501,17 +523,33 @@ function voucher_request(): void
 function voucher_generate(): void
 {
     $netId = int_field('network_id', 'Network', 1);
-    $count = int_field('count', 'Number of vouchers', 1, 200);
-    $minutes = int_field('minutes', 'Valid for', 1, 525600);
-    if (!isset(VOUCHER_DURATIONS[$minutes])) throw new UserError('Choose how long the vouchers are valid.');
-    $note = field('note', 'Note', 100, false);
-    lite_tx(function () use ($netId, $count, $minutes, $note) {
+    $count = int_field('count', 'Amount', 1, 200);
+    $type  = post('type');
+    if (!isset(VOUCHER_TYPES[$type])) throw new UserError('Choose single-use, multi-use or unlimited.');
+    $quota = $type === 'single' ? 1 : ($type === 'unlimited' ? 0 : int_field('uses', 'Number of uses', 2, 1000));
+    $unit  = post('unit');
+    if (!isset(VOUCHER_UNITS[$unit])) throw new UserError('Choose the expiration unit.');
+    $minutes = int_field('expiration', 'Expiration', 1, 100000) * VOUCHER_UNITS[$unit][1];
+    if ($minutes > 525600) throw new UserError('Expiration can be at most 1 year.');
+    $opt = function (string $key, string $label, int $max) {
+        $v = trim(post($key));
+        return $v === '' ? 0 : int_field($key, $label, 1, $max);
+    };
+    $dataMb = $opt('data_mb', 'Data limit', 10000000);
+    $down   = $opt('down_mbps', 'Download limit', 10000);
+    $up     = $opt('up_mbps', 'Upload limit', 10000);
+    $note = field('note', 'Name', 100, false);
+    lite_tx(function () use ($netId, $count, $quota, $minutes, $dataMb, $down, $up, $note, $type) {
         $net = network_conn($netId);
-        store_vouchers($netId, with_client($net, function (UnifiClient $c) use ($count, $minutes, $note) {
-            $c->createVouchers($count, $minutes, $note !== '' ? $note : 'Created in DDC ICORE');
+        store_vouchers($netId, with_client($net, function (UnifiClient $c) use ($count, $quota, $minutes, $dataMb, $down, $up, $note) {
+            $c->createVouchers($count, $minutes, $note !== '' ? $note : 'Created in DDC ICORE', $quota, $dataMb, $down * 1000, $up * 1000);
             return $c->vouchers();
         }));
-        log_action('voucher_generated', $net, '', "$count vouchers", '', 'Valid for ' . VOUCHER_DURATIONS[$minutes]);
+        $bits = [VOUCHER_TYPES[$type] . ($type === 'multi' ? " ($quota uses)" : ''), 'valid ' . duration_label($minutes)];
+        if ($dataMb) $bits[] = "$dataMb MB data";
+        if ($down)   $bits[] = "$down Mbps down";
+        if ($up)     $bits[] = "$up Mbps up";
+        log_action('voucher_generated', $net, '', "$count vouchers", $note, implode(', ', $bits));
     });
     flash("$count voucher" . ($count > 1 ? 's' : '') . ' generated.');
 }

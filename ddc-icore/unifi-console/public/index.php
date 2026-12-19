@@ -41,12 +41,13 @@ foreach ($active as $n) {
     if ($n['last_error'] || ($hasPortal && $v['remaining'] <= $n['voucher_low'])) $attention++;
 }
 
-$logWhere = $staff ? '' : 'WHERE actor_uid = ' . (int) $me['id'];
+$logWhere = '';
 $recent = lite_run("SELECT * FROM logs $logWhere ORDER BY id DESC LIMIT 8")->fetchAll();
 $labels = [
     'mac_added' => 'Added MAC', 'mac_removed' => 'Removed MAC', 'voucher_requested' => 'Requested voucher',
     'voucher_generated' => 'Generated vouchers', 'network_added' => 'Added network', 'network_edited' => 'Edited network',
     'network_disabled' => 'Disabled network', 'network_enabled' => 'Enabled network',
+    'logs_cleared' => 'Cleared logs', 'logs_clear_failed' => 'Clear logs failed',
 ];
 
 page_start('Dashboard', 'dashboard');
@@ -123,7 +124,7 @@ page_start('Dashboard', 'dashboard');
 <?php endforeach; ?>
 
 <section class="card compact">
-  <div class="toolbar"><strong><?= $staff ? 'Recent activity' : 'Your recent activity' ?></strong><a class="btn small" href="logs.php">All logs</a></div>
+  <div class="toolbar"><strong>Recent activity</strong><a class="btn small" href="logs.php">All logs</a></div>
   <div class="scroll"><table>
     <thead><tr><th>When</th><th>By</th><th>Action</th><th>Network / SSID</th><th class="opt">Client</th></tr></thead>
     <tbody>

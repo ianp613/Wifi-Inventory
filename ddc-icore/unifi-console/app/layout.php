@@ -51,7 +51,7 @@ function page_start(string $title, string $active): void
     head_html($title); ?>
 <body>
 <header class="topbar">
-  <a class="brand" href="index.php"><span class="mark"><?= icon('macs') ?></span><b>Unifi Network Console</b></a>
+  <a class="brand" href="index.php"><span class="mark"><?= icon('macs') ?></span><b>Network Console</b></a>
   <nav>
   <?php foreach ($nav as [$key, $href, $label, $show]): if (!$show) continue; ?>
     <a href="<?= $href ?>"<?= $key === $active ? ' class="active" aria-current="page"' : '' ?>><?= icon($key) ?><span><?= e($label) ?></span></a>

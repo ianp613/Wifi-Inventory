@@ -197,3 +197,9 @@ document.querySelectorAll('[data-table]').forEach((box) => {
 
 // Log filters apply as soon as one changes (no Filter button).
 document.querySelectorAll('form.filters').forEach((f) => f.addEventListener('change', () => f.requestSubmit()));
+
+// Add-voucher dialog: "Number of uses" only matters for multi-use vouchers.
+document.querySelectorAll('input[name=type]').forEach(r => r.addEventListener('change', () => {
+  const u = document.querySelector('[data-uses]'); if (!u) return;
+  u.hidden = document.querySelector('input[name=type]:checked').value !== 'multi';
+}));

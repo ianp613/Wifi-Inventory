@@ -35,7 +35,7 @@ head_html('Sign in'); ?>
 <body class="auth">
 <form method="post" class="login-card">
   <?= csrf_field() ?>
-  <h1 class="logo"><span class="mark"><?= icon('macs') ?></span>Unifi Network Console</h1>
+  <h1 class="logo"><span class="mark"><?= icon('macs') ?></span>Network Console</h1>
   <?php flashes(); ?>
   <p class="lead">Sign in to continue</p>
   <label for="login">User ID</label>

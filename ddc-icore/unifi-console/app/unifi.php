@@ -140,8 +140,16 @@ class UnifiClient
         $this->api('PUT', '/rest/wlanconf/' . rawurlencode($wlanId), ['mac_filter_list' => array_values($macs)]);
     }
 
-    public function createVouchers(int $count, int $minutes, string $note): void
+    /**
+     * $quota: 1 = single-use, N = usable by N devices, 0 = unlimited uses. Limits are optional (0 = none):
+     * $dataMb is a data cap in MB, $downKbps/$upKbps are speed caps in kbps.
+     */
+    public function createVouchers(int $count, int $minutes, string $note, int $quota = 1, int $dataMb = 0, int $downKbps = 0, int $upKbps = 0): void
     {
-        $this->api('POST', '/cmd/hotspot', ['cmd' => 'create-voucher', 'n' => $count, 'expire' => $minutes, 'quota' => 1, 'note' => $note]);
+        $body = ['cmd' => 'create-voucher', 'n' => $count, 'expire' => $minutes, 'quota' => $quota, 'note' => $note];
+        if ($dataMb > 0)   $body['bytes'] = $dataMb;
+        if ($downKbps > 0) $body['down'] = $downKbps;
+        if ($upKbps > 0)   $body['up'] = $upKbps;
+        $this->api('POST', '/cmd/hotspot', $body);
     }
 }

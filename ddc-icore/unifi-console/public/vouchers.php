@@ -68,13 +68,25 @@ if (can('voucher.request') && $nets) {
     <?php dialog_end('Get voucher');
 }
 if (can('voucher.generate') && $nets) {
-    dialog_start('d-gen', 'Generate vouchers', 'generate', 'Creating vouchers on the controller…'); ?>
+    dialog_start('d-gen', 'Add New Voucher', 'generate', 'Creating vouchers on the controller…'); ?>
     <label>Network<select name="network_id" required><?= network_options($nets) ?></select></label>
-    <div class="row">
-      <label>How many<input type="number" name="count" required min="1" max="200" value="10"></label>
-      <label>Valid for<select name="minutes" required><?php foreach (VOUCHER_DURATIONS as $m => $l): ?><option value="<?= $m ?>"<?= $m === 1440 ? ' selected' : '' ?>><?= e($l) ?></option><?php endforeach; ?></select></label>
+    <div class="row gen-top">
+      <label>Name<input name="note" maxlength="100" placeholder="Created in DDC ICORE"></label>
+      <label>Amount<input type="number" name="count" required min="1" max="200" value="10"></label>
     </div>
-    <label>Note<input name="note" maxlength="100" placeholder="Created in DDC ICORE"></label>
-    <?php dialog_end('Generate');
+    <div class="radios" role="radiogroup" aria-label="Voucher type">
+      <?php foreach (VOUCHER_TYPES as $k => $l): ?><label class="radio"><input type="radio" name="type" value="<?= $k ?>"<?= $k === 'single' ? ' checked' : '' ?>><span><?= e($l) ?></span></label><?php endforeach; ?>
+    </div>
+    <label data-uses hidden>Number of uses<input type="number" name="uses" min="2" max="1000" value="2"></label>
+    <div class="row">
+      <label>Expiration<input type="number" name="expiration" required min="1" value="24"></label>
+      <label>Unit<select name="unit"><?php foreach (VOUCHER_UNITS as $k => [$l]): ?><option value="<?= $k ?>"<?= $k === 'hours' ? ' selected' : '' ?>><?= e($l) ?></option><?php endforeach; ?></select></label>
+    </div>
+    <label>Data limit<span class="unit-in"><input type="number" name="data_mb" min="1" placeholder="Unlimited"><i>MB</i></span></label>
+    <div class="row">
+      <label>Download limit<span class="unit-in"><input type="number" name="down_mbps" min="1" placeholder="No limit"><i>Mbps</i></span></label>
+      <label>Upload limit<span class="unit-in"><input type="number" name="up_mbps" min="1" placeholder="No limit"><i>Mbps</i></span></label>
+    </div>
+    <?php dialog_end('Add');
 }
 page_end();

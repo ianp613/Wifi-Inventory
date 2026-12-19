@@ -161,3 +161,12 @@ body.auth{min-height:100vh;display:grid;place-items:center;padding:20px;backgrou
 .stat.info i{background:#dbeafe;color:#1d4ed8}
 dialog label.check{display:flex;gap:8px;align-items:flex-start;font-weight:400}
 dialog label.check input{width:auto;margin-top:3px}
+
+/* add-voucher dialog */
+.radios{display:flex;gap:18px;flex-wrap:wrap;margin:0 0 14px}
+.radio{display:flex;align-items:center;gap:7px;margin:0;font-weight:500;cursor:pointer}.radio input{width:auto;margin:0;accent-color:var(--accent)}
+.row.gen-top{grid-template-columns:1fr 120px}
+.unit-in{position:relative;display:block;margin-top:4px}.unit-in input{margin:0;padding-right:54px}
+.unit-in i{position:absolute;right:12px;top:50%;translate:0 -50%;font-style:normal;color:var(--muted);font-weight:400;pointer-events:none}
+[hidden]{display:none!important}
+.topbar nav a{white-space:nowrap}

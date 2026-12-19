@@ -1,7 +1,6 @@
 <?php
 require __DIR__ . '/../app/bootstrap.php';
 $me = require_login();
-$staff = can('view.all');
 $tab = query('tab') === 'removed' ? 'removed' : 'active';
 
 handle_post(function (string $action) {
@@ -10,14 +9,13 @@ handle_post(function (string $action) {
 }, 'macs.php' . ($tab === 'removed' ? '?tab=removed' : ''));
 
 $where = [$tab === 'removed' ? 'r.removed_at IS NOT NULL' : 'r.removed_at IS NULL']; $params = [];
-if (!$staff) { $where[] = 'r.added_by_uid = ?'; $params[] = $me['id']; }
 $rows = lite_run('SELECT r.*, n.name AS net FROM registrations r JOIN networks n ON n.id = r.network_id WHERE ' . implode(' AND ', $where) . ' ORDER BY r.id DESC', $params)->fetchAll();
 
 $nets = lite_run('SELECT id, name FROM networks WHERE is_active = 1 ORDER BY name')->fetchAll();
 $opts = [];   // network id => [[wlan_id, name], ...] — only SSIDs where adding a MAC works
 foreach (lite_run('SELECT network_id, wlan_id, name FROM ssids WHERE mac_filter = 1 AND policy = \'allow\' ORDER BY name') as $s) $opts[$s['network_id']][] = [$s['wlan_id'], $s['name']];
 
-page_start($staff ? 'MAC addresses' : 'My MAC addresses', 'macs');
+page_start('MAC addresses', 'macs');
 ?>
 <nav class="tabs">
   <a href="macs.php"<?= $tab === 'active' ? ' class="on"' : '' ?>>Active</a>
