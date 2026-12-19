@@ -2,6 +2,7 @@
 const APP_NAME     = 'DDC ICORE';
 const APP_SUBTITLE = 'UniFi MAC & Voucher Console';
 const APP_VERSION  = '1.0';
+const APP_COPYRIGHT  = 'Copyright © 2025 Wifi Team | Paul Ian Dumdum';
 const APP_TIMEZONE = 'Asia/Manila';
 const IDLE_MINUTES = 30;   // sign out after this long without activity
 const STORAGE_DIR  = __DIR__ . '/../storage';   // SQLite file and encryption key live here

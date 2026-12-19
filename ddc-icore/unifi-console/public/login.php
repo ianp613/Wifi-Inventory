@@ -32,6 +32,7 @@ handle_post(function () use ($noAccounts) {
 }, 'login.php');
 
 head_html('Sign in'); ?>
+<p class="cpr"><?= e(APP_COPYRIGHT)?></p>
 <body class="auth">
 <form method="post" class="login-card">
   <?= csrf_field() ?>
@@ -53,8 +54,9 @@ head_html('Sign in'); ?>
   </div>
   <p class="caps" role="status" hidden>Caps Lock is on</p>
   <button class="login-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h4a2 2 0 012 2v14a2 2 0 01-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg> <span>Sign in</span></button>
-  <button type="button" class="forgot" data-info="Please ask the administrator to reset your password.">Forgot password?</button>
+  <button type="button" class="forgot" data-info="Please ask your system administrator to reset your password.">Forgot password?</button>
   <p class="system"><?= e(APP_SUBTITLE) ?> v<?= e(APP_VERSION) ?></p>
+  <p style="text-align: center; font-size: 11px; margin: 0px; color: orange; font-style: italic;">Integrated with <a style="text-decoration: none; color: orangered; font-weight: bolder;" href="../../../">DDC LEYTE ICORE v2.0</a> Credentials</p>
 </form>
 </body>
 </html>

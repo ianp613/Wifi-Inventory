@@ -73,9 +73,9 @@ head_html('Sign in'); ?>
   <button type="button" class="forgot" data-info="Please ask your system administrator to reset your password.">Forgot password?</button>
   <p class="system"><?= e(APP_SUBTITLE) ?> v<?= e(APP_VERSION) ?></p>
   <p class="system">
-    <a href="https://203.177.127.134:23945/auth/login" target="blank" class="badge warn" style="text-decoration: none; margin-bottom: 8px;">@ LEYTE PRISM v1.5</a><br>
-    <a href="https://203.177.127.155:24646/login" target="blank" class="badge warn" style="text-decoration: none; margin-bottom: 8px;">@ LEYTE ITTMS</a><br>
-    <a href="../unifi-console/index.php" target="blank" class="badge warn" style="text-decoration: none; margin-bottom: 8px;">@ UNIFI MAC CONSOLE</a>
+    <a href="https://203.177.127.134:23945/auth/login" target="blank" class="badge warn" style="width: 100%; text-align: left; text-decoration: none; margin-bottom: 8px;">@ LEYTE PRISM v1.5</a><br>
+    <a href="https://203.177.127.155:24646/login" target="blank" class="badge warn" style="width: 100%; text-align: left; text-decoration: none; margin-bottom: 8px;">@ IT Technician Management System [ITTMS]</a><br>
+    <a href="../unifi-console/index.php" target="blank" class="badge warn" style="width: 100%; text-align: left; text-decoration: none; margin-bottom: 8px;">@ Unifi Network Console</a>
   </p>
 </form>
 <div class="asst" data-assistant data-app="<?= e(APP_NAME) ?>" data-idle="<?= (int) IDLE_MINUTES ?>" data-minpw="<?= (int) MIN_PASSWORD ?>">

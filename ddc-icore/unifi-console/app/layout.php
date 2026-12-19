@@ -50,6 +50,7 @@ function page_start(string $title, string $active): void
     ];
     head_html($title); ?>
 <body>
+<p class="cpr"><?= e(APP_COPYRIGHT)?></p>
 <header class="topbar">
   <a class="brand" href="index.php"><span class="mark"><?= icon('macs') ?></span><b>Network Console</b></a>
   <nav>
