@@ -22,7 +22,7 @@ PHP 8.1+ with the extensions `curl`, `pdo_sqlite`, `pdo_mysql`, `openssl` and `m
 | Add MAC address / request voucher | yes | yes | yes |
 | Remove MAC address | yes | yes | yes |
 | See everyone's MAC addresses and logs | yes | yes | yes |
-| Clear logs (password required) | yes | no | no |
+| Clear logs (password required); see administrators' log entries | yes | no | no |
 | Generate vouchers, sync | yes | yes | no |
 | See everyone's vouchers | yes | yes | only their own |
 | Add / edit / disable networks | yes | no | no |

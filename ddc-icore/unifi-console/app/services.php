@@ -176,6 +176,14 @@ function log_action(string $action, ?array $net = null, string $ssid = '', strin
     );
 }
 
+/** SQL condition that hides administrators' own log entries from everyone else (empty for administrators). */
+function log_visibility(): string
+{
+    if (can('logs.clear')) return '';
+    $ids = array_map('intval', db_run("SELECT id FROM inv_users WHERE privilege = 'administrator'")->fetchAll(PDO::FETCH_COLUMN));
+    return $ids ? 'actor_uid NOT IN (' . implode(',', $ids) . ')' : '';
+}
+
 /** Administrator clears logs after confirming their own password. The record of the clearing itself is always kept. */
 function logs_clear(string $range, string $password): void
 {

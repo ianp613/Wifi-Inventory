@@ -14,6 +14,7 @@ $from = $date(query('from')); $to = $date(query('to'));
 
 $where = ['action IN (' . implode(',', array_fill(0, count($action !== '' ? [1] : $actions), '?')) . ')'];
 $params = $action !== '' ? [$action] : array_keys($actions);
+if (($vis = log_visibility()) !== '') $where[] = $vis;
 if ($netId) { $where[] = 'network_id = ?'; $params[] = $netId; }
 if ($from !== '') { $where[] = 'created_at >= ?'; $params[] = "$from 00:00:00"; }
 if ($to !== '')   { $where[] = 'created_at <= ?'; $params[] = "$to 23:59:59"; }

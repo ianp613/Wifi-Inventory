@@ -41,7 +41,7 @@ foreach ($active as $n) {
     if ($n['last_error'] || ($hasPortal && $v['remaining'] <= $n['voucher_low'])) $attention++;
 }
 
-$logWhere = '';
+$logWhere = ($vis = log_visibility()) !== '' ? "WHERE $vis" : '';
 $recent = lite_run("SELECT * FROM logs $logWhere ORDER BY id DESC LIMIT 8")->fetchAll();
 $labels = [
     'mac_added' => 'Added MAC', 'mac_removed' => 'Removed MAC', 'voucher_requested' => 'Requested voucher',
